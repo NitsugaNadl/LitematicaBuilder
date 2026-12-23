@@ -52,6 +52,9 @@ const OVERRIDE_TO_VANILLA_KEY: Partial<Record<TileId, string>> = {
   log_side: 'oak_log',
   planks: 'oak_planks',
   campfire: 'campfire_log_lit',
+  cobblestone: 'cobblestone',
+  dirt: 'dirt',
+  leaves: 'oak_leaves@#6ab04c',
 };
 
 class MeshAccumulator {
@@ -213,6 +216,7 @@ interface PaletteCacheEntry {
 export function buildLayerGeometries(
   schematic: Schematic,
   useVanillaAtlas = true,
+  hiddenBlocks?: Set<string>,
 ): LayerGeometrySet[] {
   const { size, blocks, palette } = schematic;
   const { x: W, y: H, z: D } = size;
@@ -231,13 +235,16 @@ export function buildLayerGeometries(
     }
     const v = getBlockVisual(state.name);
     const translucent = Boolean(v.translucent);
+    const isLeaves = state.name.includes('leaves');
     const isDoubleSlab =
       state.name.endsWith('_slab') && state.properties.type === 'double';
     const isFullCube = isDoubleSlab || !isNonCubeBlockName(state.name);
+    const isHidden = hiddenBlocks?.has(state.name) ?? false;
     return {
       color: new THREE.Color(v.color),
       translucent,
-      isFullOpaqueCube: !translucent && isFullCube,
+      // Leaves have cutout alpha holes so neighbors behind them must not be culled
+      isFullOpaqueCube: !translucent && !isLeaves && !isHidden && isFullCube,
       proceduralMap,
       vanillaMap,
     };
@@ -267,6 +274,7 @@ export function buildLayerGeometries(
         if (idx === 0) continue;
 
         const state = palette[idx];
+        if (hiddenBlocks && hiddenBlocks.has(state.name)) continue;
         const entry = paletteCache[idx];
         const acc = entry.translucent ? translucentAcc : opaqueAcc;
 

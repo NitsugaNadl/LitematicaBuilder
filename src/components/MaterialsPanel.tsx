@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Check, Eye, EyeOff, Layers, Package, Search } from 'lucide-react';
+import { Check, Copy, Download, Eye, EyeOff, Layers, Package, Search } from 'lucide-react';
 import { formatBlockName, formatStackCount, getBlockVisual } from '../data/blockColors';
 import { MaterialEntry, Schematic } from '../types/schematic';
 import { vanillaAtlas } from '../viewer/vanillaTextures';
@@ -10,6 +10,8 @@ interface MaterialsPanelProps {
   highlightedBlock: string | null;
   checkedMaterials: Set<string>;
   completedLayers: Set<number>;
+  hideCompleted: boolean;
+  onToggleHideCompleted: () => void;
   onToggleHighlight: (blockName: string) => void;
   onToggleCheckedMaterial: (blockName: string) => void;
   onSelectLayer: (layer: number) => void;
@@ -23,6 +25,8 @@ export const MaterialsPanel: React.FC<MaterialsPanelProps> = ({
   highlightedBlock,
   checkedMaterials,
   completedLayers,
+  hideCompleted,
+  onToggleHideCompleted,
   onToggleHighlight,
   onToggleCheckedMaterial,
   onSelectLayer,
@@ -33,6 +37,7 @@ export const MaterialsPanel: React.FC<MaterialsPanelProps> = ({
   const [tab, setTab] = useState<'materials' | 'layers'>('materials');
   const [scope, setScope] = useState<'layer' | 'total'>('layer');
   const [query, setQuery] = useState('');
+  const [copiedMsg, setCopiedMsg] = useState(false);
 
   const materials = useMemo<MaterialEntry[]>(() => {
     const sourceMap =
@@ -73,6 +78,62 @@ export const MaterialsPanel: React.FC<MaterialsPanelProps> = ({
 
   const completedCount = completedLayers.size;
   const progressPct = Math.min(100, Math.round((completedCount / totalNonEmptyLayers) * 100));
+
+  const downloadFile = (content: string, filename: string, mime: string) => {
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleCopyMarkdown = () => {
+    const scopeLabel = scope === 'total' ? 'Total' : `Capa Y=${activeLayer}`;
+    const lines = [
+      `# Materiales — ${schematic.metadata.name} (${scopeLabel})`,
+      '',
+      ...materials.map((m) => {
+        const mark = checkedMaterials.has(m.name) ? 'x' : ' ';
+        return `- [${mark}] **${m.displayName}** — ${formatStackCount(m.count)} (${m.count})`;
+      }),
+    ];
+    navigator.clipboard?.writeText(lines.join('\n')).then(() => {
+      setCopiedMsg(true);
+      setTimeout(() => setCopiedMsg(false), 1800);
+    });
+  };
+
+  const handleExportCsv = () => {
+    const header = 'Bloque,ID,Cantidad,Shulkers,Stacks,Sueltos,Listo';
+    const rows = materials.map((m) => {
+      const sb = Math.floor(m.count / 1728);
+      const st = Math.floor((m.count % 1728) / 64);
+      const rem = m.count % 64;
+      const done = checkedMaterials.has(m.name) ? 'Si' : 'No';
+      return `"${m.displayName}","${m.name}",${m.count},${sb},${st},${rem},${done}`;
+    });
+    const suffix = scope === 'total' ? 'total' : `capa_Y${activeLayer}`;
+    const safeName = schematic.metadata.name.replace(/[^a-z0-9_-]/gi, '_');
+    downloadFile([header, ...rows].join('\n'), `${safeName}_materiales_${suffix}.csv`, 'text/csv;charset=utf-8');
+  };
+
+  const handleExportTxt = () => {
+    const scopeLabel = scope === 'total' ? 'Total' : `Capa Y=${activeLayer}`;
+    const lines = [
+      `LitematicaBuilder — ${schematic.metadata.name} (${scopeLabel})`,
+      `Dimensiones: ${schematic.size.x}x${schematic.size.y}x${schematic.size.z}`,
+      '----------------------------------------',
+      ...materials.map((m) => {
+        const mark = checkedMaterials.has(m.name) ? '[x]' : '[ ]';
+        return `${mark} ${m.displayName.padEnd(28)} ${formatStackCount(m.count).padStart(12)} (${m.count})`;
+      }),
+    ];
+    const suffix = scope === 'total' ? 'total' : `capa_Y${activeLayer}`;
+    const safeName = schematic.metadata.name.replace(/[^a-z0-9_-]/gi, '_');
+    downloadFile(lines.join('\n'), `${safeName}_materiales_${suffix}.txt`, 'text/plain;charset=utf-8');
+  };
 
   return (
     <aside className="sidebar">
@@ -115,6 +176,44 @@ export const MaterialsPanel: React.FC<MaterialsPanelProps> = ({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
+          </div>
+
+          <div className="export-row">
+            <button
+              className="mini-btn"
+              onClick={handleCopyMarkdown}
+              title="Copiar lista en formato Markdown"
+              disabled={materials.length === 0}
+            >
+              <Copy size={12} />
+              {copiedMsg ? '¡Copiado!' : 'MD'}
+            </button>
+            <button
+              className="mini-btn"
+              onClick={handleExportTxt}
+              title="Descargar lista como .TXT"
+              disabled={materials.length === 0}
+            >
+              <Download size={12} />
+              TXT
+            </button>
+            <button
+              className="mini-btn"
+              onClick={handleExportCsv}
+              title="Descargar lista como .CSV (Excel/Sheets)"
+              disabled={materials.length === 0}
+            >
+              <Download size={12} />
+              CSV
+            </button>
+            <button
+              className={`mini-btn ${hideCompleted ? 'active' : ''}`}
+              onClick={onToggleHideCompleted}
+              title="Ocultar en el 3D los bloques/capas marcados como listos (Tecla H)"
+            >
+              <EyeOff size={12} />
+              {hideCompleted ? 'Ocultando' : 'Ocultar'}
+            </button>
           </div>
 
           {highlightedBlock && (

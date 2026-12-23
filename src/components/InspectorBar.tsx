@@ -1,13 +1,16 @@
 import React from 'react';
-import { Crosshair, Pin } from 'lucide-react';
+import { Crosshair, Pin, Ruler } from 'lucide-react';
 import { formatBlockName } from '../data/blockColors';
-import { Coord3, HoveredBlock } from '../types/schematic';
+import { Coord3, HoveredBlock, MeasurePoints } from '../types/schematic';
 import { vanillaAtlas } from '../viewer/vanillaTextures';
 
 interface InspectorBarProps {
   hoveredBlock: HoveredBlock | null;
   selectedBlock: HoveredBlock | null;
   worldOffset: Coord3;
+  measureMode: boolean;
+  measurePoints: MeasurePoints;
+  onClearMeasure: () => void;
   onChangeWorldOffset: (offset: Coord3) => void;
   onClearSelection: () => void;
   vanillaReadyVersion: number;
@@ -17,6 +20,9 @@ export const InspectorBar: React.FC<InspectorBarProps> = ({
   hoveredBlock,
   selectedBlock,
   worldOffset,
+  measureMode,
+  measurePoints,
+  onClearMeasure,
   onChangeWorldOffset,
   onClearSelection,
   vanillaReadyVersion,
@@ -24,6 +30,17 @@ export const InspectorBar: React.FC<InspectorBarProps> = ({
   void vanillaReadyVersion;
   const active = selectedBlock ?? hoveredBlock;
   const propsEntries = active ? Object.entries(active.state.properties) : [];
+
+  const measureInfo =
+    measurePoints.a && measurePoints.b
+      ? (() => {
+          const dx = Math.abs(measurePoints.b.x - measurePoints.a.x);
+          const dy = Math.abs(measurePoints.b.y - measurePoints.a.y);
+          const dz = Math.abs(measurePoints.b.z - measurePoints.a.z);
+          const dist = Math.hypot(dx, dy, dz).toFixed(2);
+          return { dx, dy, dz, spanX: dx + 1, spanY: dy + 1, spanZ: dz + 1, dist };
+        })()
+      : null;
 
   return (
     <footer className="inspector-bar">
@@ -71,14 +88,29 @@ export const InspectorBar: React.FC<InspectorBarProps> = ({
           </>
         ) : (
           <div className="inspector-empty">
-            <Crosshair size={14} />
+            {measureMode ? <Ruler size={14} /> : <Crosshair size={14} />}
             <span>
-              Pasá el mouse o hacé clic sobre cualquier bloque para ver sus propiedades y
-              coordenadas F3
+              {measureMode
+                ? 'Modo Regla activo: hacé clic en dos bloques para medir distancia y dimensiones'
+                : 'Pasá el mouse o hacé clic sobre cualquier bloque para ver sus propiedades y coordenadas F3'}
             </span>
           </div>
         )}
       </div>
+
+      {measureInfo && (
+        <div className="measure-pill mono" title="Medición activa entre bloque A y B">
+          <Ruler size={12} />
+          <span>
+            {measureInfo.spanX}×{measureInfo.spanY}×{measureInfo.spanZ} blq
+          </span>
+          <span className="sep">·</span>
+          <span>Dist: {measureInfo.dist}</span>
+          <button onClick={onClearMeasure} title="Limpiar medición">
+            ×
+          </button>
+        </div>
+      )}
 
       <div
         className="offset-controls"

@@ -9,7 +9,7 @@ const VANILLA_FALLBACK_BASE =
 
 export const VANILLA_ATLAS_COLS = 32;
 export const VANILLA_ATLAS_ROWS = 32;
-export const VANILLA_TILE_SIZE = 16;
+export const VANILLA_TILE_SIZE = 32;
 
 export interface VanillaFaceSpec {
   /** Key in the dynamic atlas (e.g. "oak_planks", "grass_block_side__tinted") */
@@ -131,12 +131,32 @@ function resolveBaseTextureName(short: string): string {
     snow_block: 'snow',
     campfire: 'campfire_log_lit',
     soul_campfire: 'soul_campfire_log_lit',
-    chest: 'oak_planks',
-    trapped_chest: 'oak_planks',
+    chest: '__procedural_chest_side',
+    trapped_chest: '__procedural_chest_side',
     ender_chest: 'obsidian',
     red_bed: 'red_wool',
+    lever: 'lever',
+    ladder: 'ladder',
+    flower_pot: 'flower_pot',
   };
   if (irregular[short]) return irregular[short];
+
+  // Potted plants -> flower_pot base
+  if (short.startsWith('potted_')) {
+    return 'flower_pot';
+  }
+
+  // Signs & Hanging Signs -> wood planks
+  for (const wood of WOOD_TYPES) {
+    if (
+      short === `${wood}_sign` ||
+      short === `${wood}_wall_sign` ||
+      short === `${wood}_hanging_sign` ||
+      short === `${wood}_wall_hanging_sign`
+    ) {
+      return `${wood}_planks`;
+    }
+  }
 
   // Stained glass panes -> stained glass
   if (short.endsWith('_stained_glass_pane')) {
@@ -236,12 +256,33 @@ export function getVanillaBlockFaceMap(state: BlockState): VanillaBlockFaceMap {
     return { top, bottom, north: front, south: front, east: side, west: side };
   }
 
-  // Furnace / Blast Furnace / Smoker
+  // Furnace / Blast Furnace / Smoker (with facing & lit=true support)
   if (short === 'furnace' || short === 'blast_furnace' || short === 'smoker') {
     const facing = props.facing ?? 'south';
+    const isLit = props.lit === 'true';
     const top = makeSpec(`${short}_top`);
+    const bottom = short === 'smoker' ? makeSpec('smoker_bottom') : top;
     const side = makeSpec(`${short}_side`);
+    const front = makeSpec(isLit ? `${short}_front_on` : `${short}_front`);
+    return {
+      top,
+      bottom,
+      north: facing === 'north' ? front : side,
+      south: facing === 'south' ? front : side,
+      east: facing === 'east' ? front : side,
+      west: facing === 'west' ? front : side,
+    };
+  }
+
+  // Dispenser / Dropper (oriented in all 6 directions)
+  if (short === 'dispenser' || short === 'dropper') {
+    const facing = props.facing ?? 'north';
+    const top = makeSpec('furnace_top');
+    const side = makeSpec('furnace_side');
     const front = makeSpec(`${short}_front`);
+    const frontVert = makeSpec(`${short}_front_vertical`);
+    if (facing === 'up') return { top: frontVert, bottom: top, north: side, south: side, east: side, west: side };
+    if (facing === 'down') return { top, bottom: frontVert, north: side, south: side, east: side, west: side };
     return {
       top,
       bottom: top,
@@ -252,12 +293,77 @@ export function getVanillaBlockFaceMap(state: BlockState): VanillaBlockFaceMap {
     };
   }
 
-  // Barrel
+  // Observer
+  if (short === 'observer') {
+    const facing = props.facing ?? 'north';
+    const top = makeSpec('observer_top');
+    const side = makeSpec('observer_side');
+    const front = makeSpec('observer_front');
+    const back = makeSpec(props.powered === 'true' ? 'observer_back_on' : 'observer_back');
+    if (facing === 'up') return { top: front, bottom: back, north: side, south: side, east: side, west: side };
+    if (facing === 'down') return { top: back, bottom: front, north: side, south: side, east: side, west: side };
+    return {
+      top,
+      bottom: top,
+      north: facing === 'north' ? front : facing === 'south' ? back : side,
+      south: facing === 'south' ? front : facing === 'north' ? back : side,
+      east: facing === 'east' ? front : facing === 'west' ? back : side,
+      west: facing === 'west' ? front : facing === 'east' ? back : side,
+    };
+  }
+
+  // Chest / Trapped Chest (oriented front with latch)
+  if (short === 'chest' || short === 'trapped_chest') {
+    const facing = props.facing ?? 'south';
+    const side = makeSpec('__procedural_chest_side');
+    const front = makeSpec('__procedural_chest_front');
+    return {
+      top: side,
+      bottom: side,
+      north: facing === 'north' ? front : side,
+      south: facing === 'south' ? front : side,
+      east: facing === 'east' ? front : side,
+      west: facing === 'west' ? front : side,
+    };
+  }
+
+  // Barrel (supports all 6 facing directions + open=true)
   if (short === 'barrel') {
-    const top = makeSpec('barrel_top');
+    const facing = props.facing ?? 'up';
+    const top = makeSpec(props.open === 'true' ? 'barrel_top_open' : 'barrel_top');
     const bottom = makeSpec('barrel_bottom');
     const side = makeSpec('barrel_side');
-    return { top, bottom, north: side, south: side, east: side, west: side };
+    switch (facing) {
+      case 'down':
+        return { top: bottom, bottom: top, north: side, south: side, east: side, west: side };
+      case 'north':
+        return { top: side, bottom: side, north: top, south: bottom, east: side, west: side };
+      case 'south':
+        return { top: side, bottom: side, north: bottom, south: top, east: side, west: side };
+      case 'east':
+        return { top: side, bottom: side, north: side, south: side, east: top, west: bottom };
+      case 'west':
+        return { top: side, bottom: side, north: side, south: side, east: bottom, west: top };
+      case 'up':
+      default:
+        return { top, bottom, north: side, south: side, east: side, west: side };
+    }
+  }
+
+  // Beehive / Bee Nest
+  if (short === 'beehive' || short === 'bee_nest') {
+    const facing = props.facing ?? 'south';
+    const top = makeSpec(`${short}_end`);
+    const side = makeSpec(`${short}_side`);
+    const front = makeSpec(`${short}_front`);
+    return {
+      top,
+      bottom: top,
+      north: facing === 'north' ? front : side,
+      south: facing === 'south' ? front : side,
+      east: facing === 'east' ? front : side,
+      west: facing === 'west' ? front : side,
+    };
   }
 
   // Hay block
@@ -309,6 +415,8 @@ class VanillaAtlasManager {
   private keyToSlot = new Map<string, number>();
   private imageCache = new Map<string, Promise<HTMLImageElement | null>>();
   private swatchCache = new Map<string, string>();
+  private customPackUrls = new Map<string, string>();
+  private customPackName: string | null = null;
   private nextSlot = 0;
 
   constructor() {
@@ -346,7 +454,50 @@ class VanillaAtlasManager {
     return { u0, v0, u1, v1 };
   }
 
+  getActivePackName(): string | null {
+    return this.customPackName;
+  }
+
+  getActivePackTextureCount(): number {
+    return this.customPackUrls.size;
+  }
+
+  private resetAtlasState() {
+    this.imageCache.clear();
+    this.keyToSlot.clear();
+    this.swatchCache.clear();
+    this.nextSlot = 0;
+    this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+    this.texture.needsUpdate = true;
+  }
+
+  applyResourcePack(packName: string, textures: Map<string, Blob>) {
+    // Revoke previous object URLs
+    for (const url of this.customPackUrls.values()) {
+      URL.revokeObjectURL(url);
+    }
+    this.customPackUrls.clear();
+    for (const [name, blob] of textures.entries()) {
+      this.customPackUrls.set(name, URL.createObjectURL(blob));
+    }
+    this.customPackName = packName;
+    this.resetAtlasState();
+  }
+
+  clearResourcePack() {
+    for (const url of this.customPackUrls.values()) {
+      URL.revokeObjectURL(url);
+    }
+    this.customPackUrls.clear();
+    this.customPackName = null;
+    this.resetAtlasState();
+  }
+
   private loadRawImage(textureName: string): Promise<HTMLImageElement | null> {
+    if (textureName.startsWith('__procedural_')) {
+      return Promise.resolve(null);
+    }
+
     const existing = this.imageCache.get(textureName);
     if (existing) return existing;
 
@@ -360,8 +511,16 @@ class VanillaAtlasManager {
       });
 
     const promise = (async () => {
+      // 1. Custom Resource Pack override takes highest priority
+      const customUrl = this.customPackUrls.get(textureName.toLowerCase());
+      if (customUrl) {
+        const customImg = await tryUrl(customUrl);
+        if (customImg) return customImg;
+      }
+      // 2. Vanilla Minecraft textures from misode/mcmeta
       const primary = await tryUrl(`${VANILLA_PRIMARY_BASE}${textureName}.png`);
       if (primary) return primary;
+      // 3. Fallback mirror
       return await tryUrl(`${VANILLA_FALLBACK_BASE}${textureName}.png`);
     })();
 
@@ -376,9 +535,9 @@ class VanillaAtlasManager {
     dy: number,
     tintHex?: string,
   ) {
-    // Crop top-left 16x16 frame so animated strips (lantern, water, campfire) show frame 0
-    const sw = Math.min(img.naturalWidth || 16, 16);
-    const sh = Math.min(img.naturalHeight || 16, 16);
+    // Crop top square frame (works for 16x16 vanilla, 32x32 Faithful, 64x64 packs, and animated vertical strips)
+    const sw = img.naturalWidth || 16;
+    const sh = Math.min(img.naturalHeight || sw, sw);
 
     if (!tintHex) {
       targetCtx.drawImage(img, 0, 0, sw, sh, dx, dy, VANILLA_TILE_SIZE, VANILLA_TILE_SIZE);
@@ -408,12 +567,15 @@ class VanillaAtlasManager {
   async preloadForSchematic(schematic: Schematic): Promise<{ loaded: number; total: number }> {
     const needed = new Map<string, { spec: VanillaFaceSpec; fallbackBlockName: string }>();
 
-    // Always include a few helper textures used by composite shapes (lantern cap/chain, campfire logs, bed legs)
+    // Always include helper textures used by composite shapes (lantern cap/chain, campfire logs, bed legs, lever, potted plants)
     const helperSpecs: Array<[string, VanillaFaceSpec, string]> = [
       ['iron_block', makeSpec('iron_block', '#4c525e'), 'minecraft:iron_bars'],
       ['oak_log', makeSpec('oak_log'), 'minecraft:oak_log'],
       ['oak_planks', makeSpec('oak_planks'), 'minecraft:oak_planks'],
       ['campfire_log_lit', makeSpec('campfire_log_lit'), 'minecraft:campfire'],
+      ['cobblestone', makeSpec('cobblestone'), 'minecraft:cobblestone'],
+      ['dirt', makeSpec('dirt'), 'minecraft:dirt'],
+      ['oak_leaves', makeSpec('oak_leaves', '#6ab04c'), 'minecraft:oak_leaves'],
     ];
     for (const [, spec, fb] of helperSpecs) {
       if (!this.keyToSlot.has(spec.atlasKey)) {

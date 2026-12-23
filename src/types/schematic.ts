@@ -55,3 +55,8 @@ export interface MaterialEntry {
   color: string;
   translucent: boolean;
 }
+
+export interface MeasurePoints {
+  a: Coord3 | null;
+  b: Coord3 | null;
+}

@@ -44,9 +44,15 @@ export function isNonCubeBlockName(blockName: string): boolean {
     s.endsWith('_carpet') ||
     s.endsWith('_pressure_plate') ||
     s.endsWith('_button') ||
+    s.endsWith('_sign') ||
     s.includes('lantern') ||
     s.includes('torch') ||
     s.includes('campfire') ||
+    s === 'chest' ||
+    s === 'trapped_chest' ||
+    s === 'ender_chest' ||
+    s === 'ladder' ||
+    s === 'lever' ||
     s === 'iron_bars' ||
     s === 'chain' ||
     s === 'snow' ||
@@ -270,20 +276,148 @@ export function getBlockShape(
     return { isFullCube: false, parts };
   }
 
-  // Fence gate
+  // Fence gate (closed double rails or open swung wings)
   if (s.endsWith('_fence_gate')) {
     const facing = props.facing ?? 'north';
     const isEW = facing === 'east' || facing === 'west';
+    const open = props.open === 'true';
+
     if (isEW) {
-      return {
-        isFullCube: false,
-        parts: [{ minX: 7 / 16, minY: 5 / 16, minZ: 0, maxX: 9 / 16, maxY: 15 / 16, maxZ: 1 }],
-      };
+      const parts: BoxPart[] = [
+        { minX: 7 / 16, minY: 5 / 16, minZ: 0, maxX: 9 / 16, maxY: 16 / 16, maxZ: 2 / 16 },
+        { minX: 7 / 16, minY: 5 / 16, minZ: 14 / 16, maxX: 9 / 16, maxY: 16 / 16, maxZ: 1 },
+      ];
+      if (open) {
+        const dir = facing === 'east' ? 1 : -1;
+        const x0 = dir > 0 ? 7 / 16 : 1 / 16;
+        const x1 = dir > 0 ? 15 / 16 : 9 / 16;
+        parts.push({ minX: x0, minY: 6 / 16, minZ: 0, maxX: x1, maxY: 15 / 16, maxZ: 2 / 16 });
+        parts.push({ minX: x0, minY: 6 / 16, minZ: 14 / 16, maxX: x1, maxY: 15 / 16, maxZ: 1 });
+      } else {
+        parts.push({ minX: 7 / 16, minY: 6 / 16, minZ: 2 / 16, maxX: 9 / 16, maxY: 9 / 16, maxZ: 14 / 16 });
+        parts.push({ minX: 7 / 16, minY: 12 / 16, minZ: 2 / 16, maxX: 9 / 16, maxY: 15 / 16, maxZ: 14 / 16 });
+        parts.push({ minX: 7 / 16, minY: 6 / 16, minZ: 7 / 16, maxX: 9 / 16, maxY: 15 / 16, maxZ: 9 / 16 });
+      }
+      return { isFullCube: false, parts };
     }
-    return {
-      isFullCube: false,
-      parts: [{ minX: 0, minY: 5 / 16, minZ: 7 / 16, maxX: 1, maxY: 15 / 16, maxZ: 9 / 16 }],
-    };
+
+    const parts: BoxPart[] = [
+      { minX: 0, minY: 5 / 16, minZ: 7 / 16, maxX: 2 / 16, maxY: 16 / 16, maxZ: 9 / 16 },
+      { minX: 14 / 16, minY: 5 / 16, minZ: 7 / 16, maxX: 1, maxY: 16 / 16, maxZ: 9 / 16 },
+    ];
+    if (open) {
+      const dir = facing === 'south' ? 1 : -1;
+      const z0 = dir > 0 ? 7 / 16 : 1 / 16;
+      const z1 = dir > 0 ? 15 / 16 : 9 / 16;
+      parts.push({ minX: 0, minY: 6 / 16, minZ: z0, maxX: 2 / 16, maxY: 15 / 16, maxZ: z1 });
+      parts.push({ minX: 14 / 16, minY: 6 / 16, minZ: z0, maxX: 1, maxY: 15 / 16, maxZ: z1 });
+    } else {
+      parts.push({ minX: 2 / 16, minY: 6 / 16, minZ: 7 / 16, maxX: 14 / 16, maxY: 9 / 16, maxZ: 9 / 16 });
+      parts.push({ minX: 2 / 16, minY: 12 / 16, minZ: 7 / 16, maxX: 14 / 16, maxY: 15 / 16, maxZ: 9 / 16 });
+      parts.push({ minX: 7 / 16, minY: 6 / 16, minZ: 7 / 16, maxX: 9 / 16, maxY: 15 / 16, maxZ: 9 / 16 });
+    }
+    return { isFullCube: false, parts };
+  }
+
+  // Chest / Trapped Chest / Ender Chest (14x14x14 with 3D latch and double-chest stretch)
+  if (s === 'chest' || s === 'trapped_chest' || s === 'ender_chest') {
+    const facing = props.facing ?? 'south';
+    const chestType = props.type ?? 'single';
+    let minX = 1 / 16;
+    let maxX = 15 / 16;
+    let minZ = 1 / 16;
+    let maxZ = 15 / 16;
+
+    if (chestType === 'left') {
+      if (facing === 'north') minX = 0;
+      else if (facing === 'south') maxX = 1;
+      else if (facing === 'east') minZ = 0;
+      else if (facing === 'west') maxZ = 1;
+    } else if (chestType === 'right') {
+      if (facing === 'north') maxX = 1;
+      else if (facing === 'south') minX = 0;
+      else if (facing === 'east') maxZ = 1;
+      else if (facing === 'west') minZ = 0;
+    }
+
+    const parts: BoxPart[] = [{ minX, minY: 0, minZ, maxX, maxY: 14 / 16, maxZ }];
+    const latchColor = s === 'ender_chest' ? '#e8c443' : '#d6b458';
+    // 3D front latch nub
+    if (facing === 'south') {
+      parts.push({
+        minX: 7 / 16, minY: 7 / 16, minZ: 15 / 16, maxX: 9 / 16, maxY: 11 / 16, maxZ: 1,
+        tileOverride: 'iron_metal', tintedOverride: true, colorOverride: latchColor,
+      });
+    } else if (facing === 'north') {
+      parts.push({
+        minX: 7 / 16, minY: 7 / 16, minZ: 0, maxX: 9 / 16, maxY: 11 / 16, maxZ: 1 / 16,
+        tileOverride: 'iron_metal', tintedOverride: true, colorOverride: latchColor,
+      });
+    } else if (facing === 'east') {
+      parts.push({
+        minX: 15 / 16, minY: 7 / 16, minZ: 7 / 16, maxX: 1, maxY: 11 / 16, maxZ: 9 / 16,
+        tileOverride: 'iron_metal', tintedOverride: true, colorOverride: latchColor,
+      });
+    } else {
+      parts.push({
+        minX: 0, minY: 7 / 16, minZ: 7 / 16, maxX: 1 / 16, maxY: 11 / 16, maxZ: 9 / 16,
+        tileOverride: 'iron_metal', tintedOverride: true, colorOverride: latchColor,
+      });
+    }
+    return { isFullCube: false, parts };
+  }
+
+  // Ladder (thin panel against wall)
+  if (s === 'ladder') {
+    const f = props.facing ?? 'north';
+    const t = 1.5 / 16;
+    if (f === 'south') return { isFullCube: false, parts: [{ minX: 0, minY: 0, minZ: 0, maxX: 1, maxY: 1, maxZ: t }] };
+    if (f === 'east') return { isFullCube: false, parts: [{ minX: 0, minY: 0, minZ: 0, maxX: t, maxY: 1, maxZ: 1 }] };
+    if (f === 'west') return { isFullCube: false, parts: [{ minX: 1 - t, minY: 0, minZ: 0, maxX: 1, maxY: 1, maxZ: 1 }] };
+    return { isFullCube: false, parts: [{ minX: 0, minY: 0, minZ: 1 - t, maxX: 1, maxY: 1, maxZ: 1 }] };
+  }
+
+  // Signs (wall sign, hanging sign, standing sign)
+  if (s.endsWith('_sign')) {
+    if (s.includes('hanging_sign')) {
+      const f = props.facing ?? 'north';
+      const rot = Number(props.rotation ?? 0);
+      const isEW = s.includes('wall')
+        ? f === 'east' || f === 'west'
+        : (rot >= 2 && rot <= 6) || (rot >= 10 && rot <= 14);
+      const parts: BoxPart[] = isEW
+        ? [
+            { minX: 7 / 16, minY: 0, minZ: 1 / 16, maxX: 9 / 16, maxY: 10 / 16, maxZ: 15 / 16 },
+            { minX: 7.5 / 16, minY: 10 / 16, minZ: 3 / 16, maxX: 8.5 / 16, maxY: 1, maxZ: 4 / 16, tileOverride: 'iron_metal', tintedOverride: true, colorOverride: '#3a3f4a' },
+            { minX: 7.5 / 16, minY: 10 / 16, minZ: 12 / 16, maxX: 8.5 / 16, maxY: 1, maxZ: 13 / 16, tileOverride: 'iron_metal', tintedOverride: true, colorOverride: '#3a3f4a' },
+          ]
+        : [
+            { minX: 1 / 16, minY: 0, minZ: 7 / 16, maxX: 15 / 16, maxY: 10 / 16, maxZ: 9 / 16 },
+            { minX: 3 / 16, minY: 10 / 16, minZ: 7.5 / 16, maxX: 4 / 16, maxY: 1, maxZ: 8.5 / 16, tileOverride: 'iron_metal', tintedOverride: true, colorOverride: '#3a3f4a' },
+            { minX: 12 / 16, minY: 10 / 16, minZ: 7.5 / 16, maxX: 13 / 16, maxY: 1, maxZ: 8.5 / 16, tileOverride: 'iron_metal', tintedOverride: true, colorOverride: '#3a3f4a' },
+          ];
+      return { isFullCube: false, parts };
+    }
+
+    if (s.includes('wall_sign')) {
+      const f = props.facing ?? 'north';
+      const t = 2 / 16;
+      if (f === 'south') return { isFullCube: false, parts: [{ minX: 1 / 16, minY: 4 / 16, minZ: 0, maxX: 15 / 16, maxY: 12 / 16, maxZ: t }] };
+      if (f === 'east') return { isFullCube: false, parts: [{ minX: 0, minY: 4 / 16, minZ: 1 / 16, maxX: t, maxY: 12 / 16, maxZ: 15 / 16 }] };
+      if (f === 'west') return { isFullCube: false, parts: [{ minX: 1 - t, minY: 4 / 16, minZ: 1 / 16, maxX: 1, maxY: 12 / 16, maxZ: 15 / 16 }] };
+      return { isFullCube: false, parts: [{ minX: 1 / 16, minY: 4 / 16, minZ: 1 - t, maxX: 15 / 16, maxY: 12 / 16, maxZ: 1 }] };
+    }
+
+    // Standing sign
+    const rot = Number(props.rotation ?? 0);
+    const isEW = (rot >= 2 && rot <= 6) || (rot >= 10 && rot <= 14);
+    const parts: BoxPart[] = [
+      { minX: 7 / 16, minY: 0, minZ: 7 / 16, maxX: 9 / 16, maxY: 9 / 16, maxZ: 9 / 16 },
+      isEW
+        ? { minX: 7 / 16, minY: 9 / 16, minZ: 1 / 16, maxX: 9 / 16, maxY: 1, maxZ: 15 / 16 }
+        : { minX: 1 / 16, minY: 9 / 16, minZ: 7 / 16, maxX: 15 / 16, maxY: 1, maxZ: 9 / 16 },
+    ];
+    return { isFullCube: false, parts };
   }
 
   // Walls (cobblestone wall, stone brick wall, etc.)
@@ -478,11 +612,95 @@ export function getBlockShape(
     };
   }
 
-  // Button
+  // Button (oriented by face=floor|ceiling|wall & facing)
   if (s.endsWith('_button')) {
+    const face = props.face ?? 'wall';
+    const f = props.facing ?? 'north';
+    if (face === 'floor') {
+      const ew = f === 'east' || f === 'west';
+      return {
+        isFullCube: false,
+        parts: [
+          ew
+            ? { minX: 6 / 16, minY: 0, minZ: 5 / 16, maxX: 10 / 16, maxY: 2 / 16, maxZ: 11 / 16 }
+            : { minX: 5 / 16, minY: 0, minZ: 6 / 16, maxX: 11 / 16, maxY: 2 / 16, maxZ: 10 / 16 },
+        ],
+      };
+    }
+    if (face === 'ceiling') {
+      const ew = f === 'east' || f === 'west';
+      return {
+        isFullCube: false,
+        parts: [
+          ew
+            ? { minX: 6 / 16, minY: 14 / 16, minZ: 5 / 16, maxX: 10 / 16, maxY: 1, maxZ: 11 / 16 }
+            : { minX: 5 / 16, minY: 14 / 16, minZ: 6 / 16, maxX: 11 / 16, maxY: 1, maxZ: 10 / 16 },
+        ],
+      };
+    }
+    // Wall button
+    if (f === 'south') return { isFullCube: false, parts: [{ minX: 5 / 16, minY: 6 / 16, minZ: 0, maxX: 11 / 16, maxY: 10 / 16, maxZ: 2 / 16 }] };
+    if (f === 'east') return { isFullCube: false, parts: [{ minX: 0, minY: 6 / 16, minZ: 5 / 16, maxX: 2 / 16, maxY: 10 / 16, maxZ: 11 / 16 }] };
+    if (f === 'west') return { isFullCube: false, parts: [{ minX: 14 / 16, minY: 6 / 16, minZ: 5 / 16, maxX: 1, maxY: 10 / 16, maxZ: 11 / 16 }] };
+    return { isFullCube: false, parts: [{ minX: 5 / 16, minY: 6 / 16, minZ: 14 / 16, maxX: 11 / 16, maxY: 10 / 16, maxZ: 1 }] };
+  }
+
+  // Lever (stone base + wooden stick handle)
+  if (s === 'lever') {
+    const face = props.face ?? 'wall';
+    const f = props.facing ?? 'north';
+    if (face === 'floor') {
+      return {
+        isFullCube: false,
+        parts: [
+          { minX: 5 / 16, minY: 0, minZ: 4 / 16, maxX: 11 / 16, maxY: 3 / 16, maxZ: 12 / 16, tileOverride: 'cobblestone', tintedOverride: true, colorOverride: '#7a7a7a' },
+          { minX: 7 / 16, minY: 3 / 16, minZ: 7 / 16, maxX: 9 / 16, maxY: 11 / 16, maxZ: 9 / 16, tileOverride: 'planks', tintedOverride: true, colorOverride: '#8a683a' },
+        ],
+      };
+    }
+    if (face === 'ceiling') {
+      return {
+        isFullCube: false,
+        parts: [
+          { minX: 5 / 16, minY: 13 / 16, minZ: 4 / 16, maxX: 11 / 16, maxY: 1, maxZ: 12 / 16, tileOverride: 'cobblestone', tintedOverride: true, colorOverride: '#7a7a7a' },
+          { minX: 7 / 16, minY: 5 / 16, minZ: 7 / 16, maxX: 9 / 16, maxY: 13 / 16, maxZ: 9 / 16, tileOverride: 'planks', tintedOverride: true, colorOverride: '#8a683a' },
+        ],
+      };
+    }
+    // Wall lever
+    if (f === 'south') {
+      return {
+        isFullCube: false,
+        parts: [
+          { minX: 5 / 16, minY: 4 / 16, minZ: 0, maxX: 11 / 16, maxY: 12 / 16, maxZ: 3 / 16, tileOverride: 'cobblestone', tintedOverride: true, colorOverride: '#7a7a7a' },
+          { minX: 7 / 16, minY: 7 / 16, minZ: 3 / 16, maxX: 9 / 16, maxY: 10 / 16, maxZ: 10 / 16, tileOverride: 'planks', tintedOverride: true, colorOverride: '#8a683a' },
+        ],
+      };
+    }
+    if (f === 'east') {
+      return {
+        isFullCube: false,
+        parts: [
+          { minX: 0, minY: 4 / 16, minZ: 5 / 16, maxX: 3 / 16, maxY: 12 / 16, maxZ: 11 / 16, tileOverride: 'cobblestone', tintedOverride: true, colorOverride: '#7a7a7a' },
+          { minX: 3 / 16, minY: 7 / 16, minZ: 7 / 16, maxX: 10 / 16, maxY: 10 / 16, maxZ: 9 / 16, tileOverride: 'planks', tintedOverride: true, colorOverride: '#8a683a' },
+        ],
+      };
+    }
+    if (f === 'west') {
+      return {
+        isFullCube: false,
+        parts: [
+          { minX: 13 / 16, minY: 4 / 16, minZ: 5 / 16, maxX: 1, maxY: 12 / 16, maxZ: 11 / 16, tileOverride: 'cobblestone', tintedOverride: true, colorOverride: '#7a7a7a' },
+          { minX: 6 / 16, minY: 7 / 16, minZ: 7 / 16, maxX: 13 / 16, maxY: 10 / 16, maxZ: 9 / 16, tileOverride: 'planks', tintedOverride: true, colorOverride: '#8a683a' },
+        ],
+      };
+    }
     return {
       isFullCube: false,
-      parts: [{ minX: 5 / 16, minY: 0, minZ: 6 / 16, maxX: 11 / 16, maxY: 2 / 16, maxZ: 10 / 16 }],
+      parts: [
+        { minX: 5 / 16, minY: 4 / 16, minZ: 13 / 16, maxX: 11 / 16, maxY: 12 / 16, maxZ: 1, tileOverride: 'cobblestone', tintedOverride: true, colorOverride: '#7a7a7a' },
+        { minX: 7 / 16, minY: 7 / 16, minZ: 6 / 16, maxX: 9 / 16, maxY: 10 / 16, maxZ: 13 / 16, tileOverride: 'planks', tintedOverride: true, colorOverride: '#8a683a' },
+      ],
     };
   }
 
@@ -507,12 +725,35 @@ export function getBlockShape(
     };
   }
 
-  // Flower pot
+  // Flower pot & potted plants (terracotta pot + dirt + stem/blossom)
   if (s === 'flower_pot' || s.startsWith('potted_')) {
-    return {
-      isFullCube: false,
-      parts: [{ minX: 5 / 16, minY: 0, minZ: 5 / 16, maxX: 11 / 16, maxY: 6 / 16, maxZ: 11 / 16 }],
-    };
+    const parts: BoxPart[] = [
+      { minX: 5 / 16, minY: 0, minZ: 5 / 16, maxX: 11 / 16, maxY: 6 / 16, maxZ: 11 / 16 },
+      {
+        minX: 6 / 16, minY: 4 / 16, minZ: 6 / 16, maxX: 10 / 16, maxY: 6.2 / 16, maxZ: 10 / 16,
+        tileOverride: 'dirt', tintedOverride: false,
+      },
+    ];
+    if (s.startsWith('potted_')) {
+      parts.push({
+        minX: 7.2 / 16, minY: 6 / 16, minZ: 7.2 / 16, maxX: 8.8 / 16, maxY: 12 / 16, maxZ: 8.8 / 16,
+        tileOverride: 'leaves', tintedOverride: true, colorOverride: '#4f8f33',
+      });
+      const flowerColor = s.includes('poppy') || s.includes('red')
+        ? '#d9362b'
+        : s.includes('dandelion') || s.includes('sun')
+          ? '#f2d035'
+          : s.includes('orchid') || s.includes('cornflower')
+            ? '#3b7de0'
+            : s.includes('allium') || s.includes('pink') || s.includes('cherry')
+              ? '#e07eb4'
+              : '#5ca83b';
+      parts.push({
+        minX: 6 / 16, minY: 11 / 16, minZ: 6 / 16, maxX: 10 / 16, maxY: 15 / 16, maxZ: 10 / 16,
+        tileOverride: 'leaves', tintedOverride: true, colorOverride: flowerColor,
+      });
+    }
+    return { isFullCube: false, parts };
   }
 
   return { isFullCube: true, parts: FULL_CUBE_PART };

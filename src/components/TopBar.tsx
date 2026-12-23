@@ -2,13 +2,17 @@ import React, { useRef } from 'react';
 import {
   Box,
   Compass,
+  EyeOff,
   FolderOpen,
   Grid3x3,
   Home,
   Layers,
   Map as MapIcon,
+  Palette,
   RotateCcw,
+  Ruler,
   Slice,
+  X,
 } from 'lucide-react';
 import { CameraPreset, Schematic, ViewMode } from '../types/schematic';
 
@@ -17,10 +21,17 @@ interface TopBarProps {
   viewMode: ViewMode;
   showGrid: boolean;
   ghostOpacity: number;
+  hideCompleted: boolean;
+  measureMode: boolean;
+  activePackName: string | null;
   onFileSelected: (file: File) => void;
+  onResourcePackSelected: (file: File) => void;
+  onClearResourcePack: () => void;
   onLoadDemo: () => void;
   onChangeViewMode: (mode: ViewMode) => void;
   onToggleGrid: () => void;
+  onToggleHideCompleted: () => void;
+  onToggleMeasureMode: () => void;
   onChangeGhostOpacity: (opacity: number) => void;
   onCameraPreset: (preset: CameraPreset) => void;
 }
@@ -30,14 +41,22 @@ export const TopBar: React.FC<TopBarProps> = ({
   viewMode,
   showGrid,
   ghostOpacity,
+  hideCompleted,
+  measureMode,
+  activePackName,
   onFileSelected,
+  onResourcePackSelected,
+  onClearResourcePack,
   onLoadDemo,
   onChangeViewMode,
   onToggleGrid,
+  onToggleHideCompleted,
+  onToggleMeasureMode,
   onChangeGhostOpacity,
   onCameraPreset,
 }) => {
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const packInputRef = useRef<HTMLInputElement | null>(null);
 
   return (
     <header className="topbar">
@@ -50,7 +69,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         <input
           ref={inputRef}
           type="file"
-          accept=".litematic"
+          accept=".litematic,.schem,.schematic,.nbt"
           hidden
           onChange={(e) => {
             const file = e.target.files?.[0];
@@ -58,10 +77,44 @@ export const TopBar: React.FC<TopBarProps> = ({
             e.target.value = '';
           }}
         />
-        <button className="btn btn-primary" onClick={() => inputRef.current?.click()}>
+        <button
+          className="btn btn-primary"
+          onClick={() => inputRef.current?.click()}
+          title="Abrir archivo .litematic, .schem, .schematic o .nbt"
+        >
           <FolderOpen size={15} />
-          Cargar .litematic
+          Abrir plano
         </button>
+
+        <input
+          ref={packInputRef}
+          type="file"
+          accept=".zip"
+          hidden
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) onResourcePackSelected(file);
+            e.target.value = '';
+          }}
+        />
+        {activePackName ? (
+          <div className="pack-pill" title={`Resource Pack activo: ${activePackName}`}>
+            <Palette size={13} />
+            <span className="pack-pill-name">{activePackName}</span>
+            <button onClick={onClearResourcePack} title="Volver a texturas Minecraft Original">
+              <X size={12} />
+            </button>
+          </div>
+        ) : (
+          <button
+            className="btn btn-ghost"
+            onClick={() => packInputRef.current?.click()}
+            title="Cargar Resource Pack personalizado (.zip)"
+          >
+            <Palette size={15} />
+            Pack .zip
+          </button>
+        )}
 
         <button className="btn btn-ghost" onClick={onLoadDemo} title="Cargar casa medieval de ejemplo">
           <Home size={15} />
@@ -140,6 +193,22 @@ export const TopBar: React.FC<TopBarProps> = ({
             <RotateCcw size={13} />
           </button>
         </div>
+
+        <button
+          className={`btn btn-icon ${measureMode ? 'btn-active' : 'btn-ghost'}`}
+          onClick={onToggleMeasureMode}
+          title="Regla de medición entre 2 bloques (Tecla M)"
+        >
+          <Ruler size={15} />
+        </button>
+
+        <button
+          className={`btn btn-icon ${hideCompleted ? 'btn-active' : 'btn-ghost'}`}
+          onClick={onToggleHideCompleted}
+          title="Ocultar capas y materiales marcados como listos (Tecla H)"
+        >
+          <EyeOff size={15} />
+        </button>
 
         <button
           className={`btn btn-icon ${showGrid ? 'btn-active' : 'btn-ghost'}`}

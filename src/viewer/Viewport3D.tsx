@@ -1,7 +1,14 @@
 import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { CameraPreset, HoveredBlock, Schematic, ViewMode } from '../types/schematic';
+import {
+  CameraPreset,
+  Coord3,
+  HoveredBlock,
+  MeasurePoints,
+  Schematic,
+  ViewMode,
+} from '../types/schematic';
 import { buildHighlightGeometry, buildLayerGeometries } from './mesher';
 import { getMinecraftAtlasTexture } from './textureAtlas';
 import { vanillaAtlas } from './vanillaTextures';
@@ -18,6 +25,13 @@ interface Viewport3DProps {
   onSelectBlock: (block: HoveredBlock | null) => void;
   selectedBlock: HoveredBlock | null;
   vanillaReadyVersion: number;
+  worldOffset: Coord3;
+  completedLayers: Set<number>;
+  checkedMaterials: Set<string>;
+  hideCompleted: boolean;
+  measureMode: boolean;
+  measurePoints: MeasurePoints;
+  onMeasureClick: (pos: Coord3) => void;
 }
 
 interface LayerMeshEntry {
@@ -38,6 +52,13 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   onSelectBlock,
   selectedBlock,
   vanillaReadyVersion,
+  worldOffset,
+  completedLayers,
+  checkedMaterials,
+  hideCompleted,
+  measureMode,
+  measurePoints,
+  onMeasureClick,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
 
@@ -47,6 +68,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   const layerMeshesRef = useRef<LayerMeshEntry[]>([]);
   const structureGroupRef = useRef<THREE.Group | null>(null);
   const gridGroupRef = useRef<THREE.Group | null>(null);
+  const coordLabelsGroupRef = useRef<THREE.Group | null>(null);
+  const measureGroupRef = useRef<THREE.Group | null>(null);
   const highlightMeshRef = useRef<THREE.Mesh | null>(null);
   const hoverBoxRef = useRef<THREE.LineSegments | null>(null);
   const selectBoxRef = useRef<THREE.LineSegments | null>(null);
@@ -66,8 +89,18 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     activeLayer,
     onHoverBlock,
     onSelectBlock,
+    measureMode,
+    onMeasureClick,
   });
-  stateRef.current = { schematic, viewMode, activeLayer, onHoverBlock, onSelectBlock };
+  stateRef.current = {
+    schematic,
+    viewMode,
+    activeLayer,
+    onHoverBlock,
+    onSelectBlock,
+    measureMode,
+    onMeasureClick,
+  };
 
   const applyCameraPreset = (preset: CameraPreset, sch: Schematic) => {
     const camera = cameraRef.current;
@@ -154,17 +187,20 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       activeOpaque: new THREE.MeshLambertMaterial({
         map: atlasTex,
         vertexColors: true,
+        alphaTest: 0.4,
+        side: THREE.DoubleSide,
       }),
       activeTranslucent: new THREE.MeshLambertMaterial({
         map: atlasTex,
         vertexColors: true,
         transparent: true,
-        opacity: 0.9,
+        opacity: 0.92,
         depthWrite: false,
       }),
       ghostOpaque: new THREE.MeshLambertMaterial({
         map: atlasTex,
         vertexColors: true,
+        alphaTest: 0.4,
         transparent: true,
         opacity: 0.24,
         depthWrite: false,
@@ -179,6 +215,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       dimOpaque: new THREE.MeshLambertMaterial({
         map: atlasTex,
         vertexColors: true,
+        alphaTest: 0.4,
         transparent: true,
         opacity: 0.18,
         depthWrite: false,
@@ -199,6 +236,14 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     const gridGroup = new THREE.Group();
     scene.add(gridGroup);
     gridGroupRef.current = gridGroup;
+
+    const coordLabelsGroup = new THREE.Group();
+    scene.add(coordLabelsGroup);
+    coordLabelsGroupRef.current = coordLabelsGroup;
+
+    const measureGroup = new THREE.Group();
+    scene.add(measureGroup);
+    measureGroupRef.current = measureGroup;
 
     const boxEdges = new THREE.EdgesGeometry(new THREE.BoxGeometry(1.02, 1.02, 1.02));
     const hoverBox = new THREE.LineSegments(
@@ -293,6 +338,12 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       const dy = e.clientY - pointerDownPos.y;
       if (Math.hypot(dx, dy) > 5) return;
       const hit = pickVoxel(e.clientX, e.clientY);
+      if (stateRef.current.measureMode) {
+        if (hit) {
+          stateRef.current.onMeasureClick({ x: hit.x, y: hit.y, z: hit.z });
+        }
+        return;
+      }
       stateRef.current.onSelectBlock(hit);
     };
 
@@ -373,7 +424,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     }
     layerMeshesRef.current = [];
 
-    const layerGeoms = buildLayerGeometries(schematic, useVanilla);
+    const hiddenBlocks = hideCompleted && checkedMaterials.size > 0 ? checkedMaterials : undefined;
+    const layerGeoms = buildLayerGeometries(schematic, useVanilla, hiddenBlocks);
     for (const lg of layerGeoms) {
       let opaqueMesh: THREE.Mesh | null = null;
       let translucentMesh: THREE.Mesh | null = null;
@@ -423,7 +475,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
 
       applyCameraPreset('iso', schematic);
     }
-  }, [schematic, vanillaReadyVersion]);
+  }, [schematic, vanillaReadyVersion, hideCompleted, checkedMaterials]);
 
   // 3. Update layer visibility, ghost opacity, highlight & grid height
   useEffect(() => {
@@ -442,10 +494,10 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       let isGhost = false;
 
       if (viewMode === 'full') {
-        visible = true;
+        visible = !(hideCompleted && completedLayers.has(y));
         isGhost = false;
       } else if (viewMode === 'upToY') {
-        visible = y <= activeLayer;
+        visible = y <= activeLayer && !(hideCompleted && completedLayers.has(y) && y !== activeLayer);
         isGhost = y < activeLayer;
       } else if (viewMode === 'singleY' || viewMode === 'topDown2D') {
         visible = y === activeLayer;
@@ -491,7 +543,149 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       gridGroupRef.current.position.y = gridY;
       gridGroupRef.current.visible = showGrid;
     }
-  }, [schematic, viewMode, activeLayer, ghostOpacity, showGrid, highlightedBlock, vanillaReadyVersion]);
+  }, [
+    schematic,
+    viewMode,
+    activeLayer,
+    ghostOpacity,
+    showGrid,
+    highlightedBlock,
+    vanillaReadyVersion,
+    hideCompleted,
+    completedLayers,
+  ]);
+
+  // 3b. Render crisp F3 coordinate labels around the 2D plan grid
+  useEffect(() => {
+    const labelGroup = coordLabelsGroupRef.current;
+    if (!labelGroup) return;
+
+    // Dispose old sprites
+    while (labelGroup.children.length > 0) {
+      const child = labelGroup.children[0] as THREE.Sprite;
+      if (child.material instanceof THREE.SpriteMaterial) {
+        child.material.map?.dispose();
+        child.material.dispose();
+      }
+      labelGroup.remove(child);
+    }
+
+    if (viewMode !== 'topDown2D' || !showGrid) {
+      labelGroup.visible = false;
+      return;
+    }
+
+    labelGroup.visible = true;
+    const { x: W, z: D } = schematic.size;
+    const maxDim = Math.max(W, D);
+    const step = maxDim <= 20 ? 2 : maxDim <= 48 ? 4 : 8;
+    const yPos = activeLayer + 0.15;
+
+    const makeTextSprite = (text: string, color: string, scale = 1.15) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 128;
+      canvas.height = 48;
+      const ctx = canvas.getContext('2d')!;
+      ctx.fillStyle = 'rgba(13, 16, 22, 0.82)';
+      ctx.fillRect(8, 6, 112, 36);
+      ctx.strokeStyle = 'rgba(56, 242, 184, 0.35)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(8, 6, 112, 36);
+      ctx.font = 'bold 22px Consolas, monospace';
+      ctx.fillStyle = color;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, 64, 25);
+
+      const tex = new THREE.CanvasTexture(canvas);
+      const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
+      const sprite = new THREE.Sprite(mat);
+      sprite.scale.set(scale * 2.2, scale * 0.82, 1);
+      sprite.renderOrder = 10;
+      return sprite;
+    };
+
+    for (let x = 0; x < W; x += step) {
+      const sp = makeTextSprite(`X:${x + worldOffset.x}`, '#f87171', 0.95);
+      sp.position.set(x + 0.5, yPos, -1.1);
+      labelGroup.add(sp);
+    }
+    for (let z = 0; z < D; z += step) {
+      const sp = makeTextSprite(`Z:${z + worldOffset.z}`, '#60a5fa', 0.95);
+      sp.position.set(-1.4, yPos, z + 0.5);
+      labelGroup.add(sp);
+    }
+
+    // Compass markers on edges
+    const northSp = makeTextSprite('N (-Z)', '#38f2b8', 1.1);
+    northSp.position.set(W / 2, yPos, -2.5);
+    labelGroup.add(northSp);
+
+    const southSp = makeTextSprite('S (+Z)', '#94a3b8', 1.0);
+    southSp.position.set(W / 2, yPos, D + 1.8);
+    labelGroup.add(southSp);
+  }, [schematic, viewMode, activeLayer, showGrid, worldOffset]);
+
+  // 3c. Render 3D Ruler / Measurement markers & bounding box
+  useEffect(() => {
+    const mGroup = measureGroupRef.current;
+    if (!mGroup) return;
+
+    while (mGroup.children.length > 0) {
+      const obj = mGroup.children[0] as THREE.LineSegments | THREE.Line;
+      obj.geometry?.dispose();
+      if (obj.material instanceof THREE.Material) obj.material.dispose();
+      mGroup.remove(obj);
+    }
+
+    const { a, b } = measurePoints;
+    if (!a) return;
+
+    const addMarkerBox = (pt: Coord3, color: string) => {
+      const edges = new THREE.EdgesGeometry(new THREE.BoxGeometry(1.06, 1.06, 1.06));
+      const box = new THREE.LineSegments(
+        edges,
+        new THREE.LineBasicMaterial({ color, depthTest: false }),
+      );
+      box.position.set(pt.x + 0.5, pt.y + 0.5, pt.z + 0.5);
+      box.renderOrder = 11;
+      mGroup.add(box);
+    };
+
+    addMarkerBox(a, '#facc15');
+    if (b) {
+      addMarkerBox(b, '#38bdf8');
+
+      // Direct line between centers
+      const lineGeom = new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(a.x + 0.5, a.y + 0.5, a.z + 0.5),
+        new THREE.Vector3(b.x + 0.5, b.y + 0.5, b.z + 0.5),
+      ]);
+      const line = new THREE.Line(
+        lineGeom,
+        new THREE.LineBasicMaterial({ color: '#facc15', depthTest: false }),
+      );
+      line.renderOrder = 12;
+      mGroup.add(line);
+
+      // Axis-aligned bounding box covering both endpoints
+      const minX = Math.min(a.x, b.x);
+      const minY = Math.min(a.y, b.y);
+      const minZ = Math.min(a.z, b.z);
+      const spanX = Math.abs(b.x - a.x) + 1;
+      const spanY = Math.abs(b.y - a.y) + 1;
+      const spanZ = Math.abs(b.z - a.z) + 1;
+
+      const bboxEdges = new THREE.EdgesGeometry(new THREE.BoxGeometry(spanX, spanY, spanZ));
+      const bbox = new THREE.LineSegments(
+        bboxEdges,
+        new THREE.LineBasicMaterial({ color: '#38bdf8', transparent: true, opacity: 0.65 }),
+      );
+      bbox.position.set(minX + spanX / 2, minY + spanY / 2, minZ + spanZ / 2);
+      bbox.renderOrder = 10;
+      mGroup.add(bbox);
+    }
+  }, [measurePoints]);
 
   // 4. Auto-aim top-down camera when entering topDown2D mode
   useEffect(() => {
