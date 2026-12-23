@@ -357,24 +357,16 @@ export const App: React.FC = () => {
             />
           </Suspense>
 
-          {/* Axis legend & keyboard hint */}
+          {/* Axis legend & texture status pill */}
           <div className="viewport-overlay-tl">
             <div className="axis-legend mono">
+              <span className="status-dot" />
               <span className="axis-x">+X Este</span>
               <span className="axis-z">+Z Sur</span>
               <span className="axis-y">
                 Y={activeLayer} (F3: {activeLayer + worldOffset.y})
               </span>
               <span className="muted">· {textureStatus}</span>
-            </div>
-            <div className="shortcut-hints">
-              <span>↑/↓ Capa</span>
-              <span>1-4 Vista</span>
-              <span>Espacio: Listo</span>
-              <span>M: Regla</span>
-              <span>H: Ocultar listos</span>
-              <span>G: Grilla</span>
-              <span>R: Centrar</span>
             </div>
 
             {measureMode && (
@@ -404,6 +396,33 @@ export const App: React.FC = () => {
             )}
           </div>
 
+          {/* Bottom-left unobtrusive keycap shortcuts */}
+          <div className="viewport-overlay-bl">
+            <div className="shortcut-hints">
+              <span>
+                <kbd>↑↓</kbd> Capa
+              </span>
+              <span>
+                <kbd>1-4</kbd> Vista
+              </span>
+              <span>
+                <kbd>Espacio</kbd> Listo
+              </span>
+              <span>
+                <kbd>M</kbd> Regla
+              </span>
+              <span>
+                <kbd>H</kbd> Ocultar
+              </span>
+              <span>
+                <kbd>G</kbd> Grilla
+              </span>
+              <span>
+                <kbd>R</kbd> Centrar
+              </span>
+            </div>
+          </div>
+
           {/* Vertical Layer Slider */}
           <div className="layer-slider-dock">
             <button
@@ -416,9 +435,12 @@ export const App: React.FC = () => {
             </button>
 
             <div className="layer-readout mono">
-              <span className="layer-label">Y</span>
-              <strong>{activeLayer}</strong>
-              <span className="layer-max">/{maxLayer}</span>
+              <div className="layer-readout-main">
+                <span className="layer-label">Y</span>
+                <strong>{activeLayer}</strong>
+                <span className="layer-max">/{maxLayer}</span>
+              </div>
+              <span className="layer-f3-sub">F3 {activeLayer + worldOffset.y}</span>
             </div>
 
             <div className="vertical-range-wrap">

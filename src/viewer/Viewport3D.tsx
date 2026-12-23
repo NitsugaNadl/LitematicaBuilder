@@ -151,7 +151,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     if (!container) return;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#11141a');
+    scene.background = new THREE.Color('#0d111a');
     sceneRef.current = scene;
 
     const camera = new THREE.PerspectiveCamera(
@@ -491,7 +491,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     if (!materials || !group) return;
 
     materials.ghostOpaque.opacity = ghostOpacity;
-    materials.ghostTranslucent.opacity = Math.max(0.06, ghostOpacity * 0.6);
+    materials.ghostTranslucent.opacity = Math.min(0.12, Math.max(0.03, ghostOpacity * 0.35));
 
     const hasHighlight = Boolean(highlightedBlock);
 
@@ -520,10 +520,12 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         }
       }
       if (entry.translucentMesh) {
-        entry.translucentMesh.visible = visible;
-        entry.translucentMesh.material = isGhost
-          ? materials.ghostTranslucent
-          : materials.activeTranslucent;
+        // Never show ghost glass panes from lower layers in upToY mode (keeps layer view crystal clear)
+        const showTranslucent = visible && !isGhost;
+        entry.translucentMesh.visible = showTranslucent;
+        entry.translucentMesh.renderOrder = isGhost ? 1 : 2;
+        entry.translucentMesh.material =
+          hasHighlight && !isGhost ? materials.ghostTranslucent : materials.activeTranslucent;
       }
     }
 
@@ -560,6 +562,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     vanillaReadyVersion,
     hideCompleted,
     completedLayers,
+    checkedMaterials,
   ]);
 
   // 3b. Render crisp F3 coordinate labels around the 2D plan grid

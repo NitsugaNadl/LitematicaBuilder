@@ -62,7 +62,9 @@ export const TopBar: React.FC<TopBarProps> = ({
     <header className="topbar">
       <div className="topbar-left">
         <div className="brand">
-          <Box size={18} className="brand-icon" />
+          <div className="brand-mark">
+            <Box size={16} />
+          </div>
           <span className="brand-name">LitematicaBuilder</span>
         </div>
 

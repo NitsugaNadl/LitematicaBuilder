@@ -116,9 +116,9 @@ export const InspectorBar: React.FC<InspectorBarProps> = ({
         className="offset-controls"
         title="Coordenada origen (0,0,0) de la casa en tu mundo de Minecraft"
       >
-        <span className="offset-label">Offset F3:</span>
+        <span className="offset-label">Offset F3</span>
         <label>
-          X
+          <span className="axis-x">X</span>
           <input
             type="number"
             value={worldOffset.x}
@@ -128,7 +128,7 @@ export const InspectorBar: React.FC<InspectorBarProps> = ({
           />
         </label>
         <label>
-          Y
+          <span className="axis-y">Y</span>
           <input
             type="number"
             value={worldOffset.y}
@@ -138,7 +138,7 @@ export const InspectorBar: React.FC<InspectorBarProps> = ({
           />
         </label>
         <label>
-          Z
+          <span className="axis-z">Z</span>
           <input
             type="number"
             value={worldOffset.z}
