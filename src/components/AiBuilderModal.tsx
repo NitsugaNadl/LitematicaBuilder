@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { KeyRound, Loader2, Sparkles, Wand2, X } from 'lucide-react';
+import { Check, KeyRound, Loader2, Sparkles, Wand2, X } from 'lucide-react';
 import { generateBuildFromPrompt } from '../ai/aiBuilder';
 import { Schematic } from '../types/schematic';
 
@@ -9,18 +9,20 @@ interface AiBuilderModalProps {
 }
 
 const EXAMPLE_PROMPTS = [
+  'Casa medieval de 2 pisos con sótano y chimenea',
   'Casa moderna blanca de 2 pisos con pileta y balcón',
   'Templo japonés de madera de cerezo con jardín',
+  'Cabaña nórdica de abeto con sótano bodega',
   'Torre medieval de piedra y pizarra con faroles',
-  'Cabaña nórdica de abeto con chimenea y jardín',
   'Invernadero de cristal con flores y faroles',
-  'Faro costero rojo y blanco con linterna',
 ];
 
 const API_KEY_STORAGE = 'litematicabuilder_gemini_key';
 
 export const AiBuilderModal: React.FC<AiBuilderModalProps> = ({ onGenerated, onClose }) => {
   const [prompt, setPrompt] = useState('');
+  const [decorateInterior, setDecorateInterior] = useState(true);
+  const [includeBasement, setIncludeBasement] = useState(false);
   const [apiKey, setApiKey] = useState<string>(() => localStorage.getItem(API_KEY_STORAGE) ?? '');
   const [showKeyInput, setShowKeyInput] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
@@ -37,7 +39,11 @@ export const AiBuilderModal: React.FC<AiBuilderModalProps> = ({ onGenerated, onC
       } else {
         localStorage.removeItem(API_KEY_STORAGE);
       }
-      const schematic = await generateBuildFromPrompt(prompt, apiKey);
+      const schematic = await generateBuildFromPrompt(prompt, {
+        decorateInterior,
+        forceBasement: includeBasement,
+        geminiApiKey: apiKey,
+      });
       onGenerated(schematic, prompt.trim());
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo generar la construcción.');
@@ -61,18 +67,39 @@ export const AiBuilderModal: React.FC<AiBuilderModalProps> = ({ onGenerated, onC
 
         <form className="modal-body ai-body" onSubmit={handleGenerate}>
           <p className="ai-subtitle">
-            Describí la casa o estructura que querés construir y la generamos bloque por bloque en
-            3D, lista con capas y materiales.
+            Describí la casa o estructura que querés construir (incluyendo pisos, sótano,
+            materiales o jardín) y la generamos en 3D con sus capas y materiales.
           </p>
 
           <textarea
             className="ai-textarea"
             rows={3}
-            placeholder="Ej: Casa moderna blanca de 2 pisos con pileta, balcón y ventanas grandes..."
+            placeholder="Ej: Casa medieval de 2 pisos con sótano, chimenea y jardín..."
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
             autoFocus
           />
+
+          <div className="ai-options-row">
+            <button
+              type="button"
+              className={`ai-toggle-pill ${decorateInterior ? 'active' : ''}`}
+              onClick={() => setDecorateInterior((v) => !v)}
+            >
+              <span className="toggle-check">{decorateInterior && <Check size={11} />}</span>
+              <span>Decorar interiores</span>
+            </button>
+
+            <button
+              type="button"
+              className={`ai-toggle-pill ${includeBasement ? 'active' : ''}`}
+              onClick={() => setIncludeBasement((v) => !v)}
+              title="También se activa automáticamente si mencionás 'sótano' o 'subsuelo' en el prompt"
+            >
+              <span className="toggle-check">{includeBasement && <Check size={11} />}</span>
+              <span>Incluir sótano</span>
+            </button>
+          </div>
 
           <div className="ai-suggestions">
             {EXAMPLE_PROMPTS.map((ex) => (
