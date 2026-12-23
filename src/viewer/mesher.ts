@@ -174,6 +174,15 @@ class MeshAccumulator {
         break;
     }
 
+    if (part.uvFull) {
+      localUVs = [
+        [0, 0],
+        [1, 0],
+        [1, 1],
+        [0, 1],
+      ];
+    }
+
     for (let i = 0; i < 4; i++) {
       const [cx, cy, cz] = corners[i];
       const [lu, lv] = localUVs[i];

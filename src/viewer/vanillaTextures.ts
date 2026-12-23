@@ -2,10 +2,12 @@ import * as THREE from 'three';
 import { BlockState, Schematic } from '../types/schematic';
 import { getBlockFaceMap, getBlockSwatchDataUrl as getProceduralSwatch } from './textureAtlas';
 
-const VANILLA_PRIMARY_BASE =
-  'https://raw.githubusercontent.com/misode/mcmeta/assets/assets/minecraft/textures/block/';
-const VANILLA_FALLBACK_BASE =
-  'https://cdn.jsdelivr.net/gh/InventivetalentDev/minecraft-assets@1.21.4/assets/minecraft/textures/block/';
+const VANILLA_PRIMARY_ROOT =
+  'https://raw.githubusercontent.com/misode/mcmeta/assets/assets/minecraft/textures/';
+const VANILLA_FALLBACK_ROOT =
+  'https://cdn.jsdelivr.net/gh/InventivetalentDev/minecraft-assets@1.21.4/assets/minecraft/textures/';
+const VANILLA_PRIMARY_BASE = `${VANILLA_PRIMARY_ROOT}block/`;
+const VANILLA_FALLBACK_BASE = `${VANILLA_FALLBACK_ROOT}block/`;
 
 export const VANILLA_ATLAS_COLS = 32;
 export const VANILLA_ATLAS_ROWS = 32;
@@ -131,9 +133,9 @@ function resolveBaseTextureName(short: string): string {
     snow_block: 'snow',
     campfire: 'campfire_log_lit',
     soul_campfire: 'soul_campfire_log_lit',
-    chest: '__procedural_chest_side',
-    trapped_chest: '__procedural_chest_side',
-    ender_chest: 'obsidian',
+    chest: 'chest_normal_front',
+    trapped_chest: 'chest_trapped_front',
+    ender_chest: 'chest_ender_front',
     red_bed: 'red_wool',
     lever: 'lever',
     ladder: 'ladder',
@@ -312,14 +314,16 @@ export function getVanillaBlockFaceMap(state: BlockState): VanillaBlockFaceMap {
     };
   }
 
-  // Chest / Trapped Chest (oriented front with latch)
-  if (short === 'chest' || short === 'trapped_chest') {
+  // Chest / Trapped Chest / Ender Chest (uses official Minecraft entity/chest/*.png!)
+  if (short === 'chest' || short === 'trapped_chest' || short === 'ender_chest') {
     const facing = props.facing ?? 'south';
-    const side = makeSpec('__procedural_chest_side');
-    const front = makeSpec('__procedural_chest_front');
+    const variant = short === 'ender_chest' ? 'ender' : short === 'trapped_chest' ? 'trapped' : 'normal';
+    const top = makeSpec(`chest_${variant}_top`);
+    const side = makeSpec(`chest_${variant}_side`);
+    const front = makeSpec(`chest_${variant}_front`);
     return {
-      top: side,
-      bottom: side,
+      top,
+      bottom: top,
       north: facing === 'north' ? front : side,
       south: facing === 'south' ? front : side,
       east: facing === 'east' ? front : side,
@@ -514,7 +518,11 @@ class VanillaAtlasManager {
       return Promise.resolve(null);
     }
 
-    const existing = this.imageCache.get(textureName);
+    // Redirect synthetic chest face keys to the official Minecraft entity/chest/<variant>.png
+    const chestMatch = textureName.match(/^chest_(normal|trapped|ender)_(front|side|top)$/);
+    const actualName = chestMatch ? `entity/chest/${chestMatch[1]}` : textureName;
+
+    const existing = this.imageCache.get(actualName);
     if (existing) return existing;
 
     const tryUrl = (url: string): Promise<HTMLImageElement | null> =>
@@ -526,21 +534,28 @@ class VanillaAtlasManager {
         img.src = url;
       });
 
+    const isEntity = actualName.startsWith('entity/');
     const promise = (async () => {
       // 1. Custom Resource Pack override takes highest priority
-      const customUrl = this.customPackUrls.get(textureName.toLowerCase());
+      const customUrl = this.customPackUrls.get(actualName.toLowerCase());
       if (customUrl) {
         const customImg = await tryUrl(customUrl);
         if (customImg) return customImg;
       }
       // 2. Vanilla Minecraft textures from misode/mcmeta
-      const primary = await tryUrl(`${VANILLA_PRIMARY_BASE}${textureName}.png`);
+      const primaryUrl = isEntity
+        ? `${VANILLA_PRIMARY_ROOT}${actualName}.png`
+        : `${VANILLA_PRIMARY_BASE}${actualName}.png`;
+      const primary = await tryUrl(primaryUrl);
       if (primary) return primary;
       // 3. Fallback mirror
-      return await tryUrl(`${VANILLA_FALLBACK_BASE}${textureName}.png`);
+      const fallbackUrl = isEntity
+        ? `${VANILLA_FALLBACK_ROOT}${actualName}.png`
+        : `${VANILLA_FALLBACK_BASE}${actualName}.png`;
+      return await tryUrl(fallbackUrl);
     })();
 
-    this.imageCache.set(textureName, promise);
+    this.imageCache.set(actualName, promise);
     return promise;
   }
 
@@ -552,6 +567,34 @@ class VanillaAtlasManager {
     tintHex?: string,
     textureName?: string,
   ) {
+    // Official Minecraft entity/chest/*.png (64x64 layout) -> composite crisp 14x14 chest faces
+    const chestMatch = textureName?.match(/^chest_(normal|trapped|ender)_(front|side|top)$/);
+    if (chestMatch) {
+      const part = chestMatch[2];
+      const u = (img.naturalWidth || 64) / 64;
+      const v = (img.naturalHeight || 64) / 64;
+      if (part === 'top') {
+        // Lid top: (14, 0, 14, 14)
+        targetCtx.drawImage(img, 14 * u, 0, 14 * u, 14 * v, dx, dy, VANILLA_TILE_SIZE, VANILLA_TILE_SIZE);
+      } else {
+        // Lid front/side (top 5/14 of height) + Base front/side (bottom 9/14 of height)
+        const lidH = Math.round((5 / 14) * VANILLA_TILE_SIZE);
+        const baseH = VANILLA_TILE_SIZE - lidH;
+        const srcX = part === 'front' ? 14 : 28;
+        targetCtx.drawImage(img, srcX * u, 14 * v, 14 * u, 5 * v, dx, dy, VANILLA_TILE_SIZE, lidH);
+        targetCtx.drawImage(img, srcX * u, 33 * v, 14 * u, 10 * v, dx, dy + lidH, VANILLA_TILE_SIZE, baseH);
+        if (part === 'front') {
+          // Official Minecraft latch (1, 1, 2, 4) centered on front seam
+          const lw = Math.round((2 / 14) * VANILLA_TILE_SIZE);
+          const lh = Math.round((4 / 14) * VANILLA_TILE_SIZE);
+          const lx = dx + Math.round((6 / 14) * VANILLA_TILE_SIZE);
+          const ly = dy + Math.round((3 / 14) * VANILLA_TILE_SIZE);
+          targetCtx.drawImage(img, 1 * u, 1 * v, 2 * u, 4 * v, lx, ly, lw, lh);
+        }
+      }
+      return;
+    }
+
     // Crop top square frame (works for 16x16 vanilla, 32x32 Faithful, 64x64 packs, and animated vertical strips)
     const frameW = img.naturalWidth || 16;
     const frameH = Math.min(img.naturalHeight || frameW, frameW);

@@ -1,8 +1,24 @@
-import React, { Suspense, useCallback, useEffect, useState } from 'react';
-import { ChevronDown, ChevronUp, Ruler, Upload } from 'lucide-react';
-import { InspectorBar } from './components/InspectorBar';
+import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Box,
+  ChevronDown,
+  ChevronUp,
+  FolderOpen,
+  Grid3x3,
+  Home,
+  Layers,
+  Map as MapIcon,
+  Package,
+  Palette,
+  Pin,
+  RotateCcw,
+  Ruler,
+  Slice,
+  Upload,
+  X,
+} from 'lucide-react';
 import { MaterialsPanel } from './components/MaterialsPanel';
-import { TopBar } from './components/TopBar';
+import { formatBlockName } from './data/blockColors';
 import { createDemoHouseSchematic } from './data/demoHouse';
 import { parseSchematicFile } from './parser/schematicLoader';
 import {
@@ -16,7 +32,6 @@ import {
 import { parseResourcePackZip } from './viewer/resourcePack';
 import { vanillaAtlas } from './viewer/vanillaTextures';
 
-// Lazy-load Three.js viewport so main app bundle stays tiny
 const Viewport3D = React.lazy(() =>
   import('./viewer/Viewport3D').then((m) => ({ default: m.Viewport3D })),
 );
@@ -70,6 +85,7 @@ export const App: React.FC = () => {
   const [hideCompleted, setHideCompleted] = useState<boolean>(false);
   const [measureMode, setMeasureMode] = useState<boolean>(false);
   const [measurePoints, setMeasurePoints] = useState<MeasurePoints>({ a: null, b: null });
+  const [drawerOpen, setDrawerOpen] = useState<boolean>(true);
 
   const [highlightedBlock, setHighlightedBlock] = useState<string | null>(null);
   const [hoveredBlock, setHoveredBlock] = useState<HoveredBlock | null>(null);
@@ -88,37 +104,25 @@ export const App: React.FC = () => {
   const [vanillaReadyVersion, setVanillaReadyVersion] = useState<number>(0);
   const [packVersion, setPackVersion] = useState<number>(0);
   const [activePackName, setActivePackName] = useState<string | null>(null);
-  const [textureStatus, setTextureStatus] = useState<string>('Cargando texturas MC...');
+
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const packInputRef = useRef<HTMLInputElement | null>(null);
 
   const maxLayer = Math.max(0, schematic.size.y - 1);
 
-  // Preload official vanilla Minecraft PNG textures (or active Resource Pack overrides)
   useEffect(() => {
     let cancelled = false;
-    const packName = vanillaAtlas.getActivePackName();
-    setTextureStatus(packName ? `Cargando pack "${packName}"...` : 'Cargando texturas MC...');
     vanillaAtlas
       .preloadForSchematic(schematic)
-      .then(({ loaded }) => {
-        if (cancelled) return;
-        setVanillaReadyVersion((v) => v + 1);
-        if (packName) {
-          setTextureStatus(`Pack: ${packName}`);
-        } else {
-          setTextureStatus(
-            loaded > 0 ? 'Texturas: Minecraft Original' : 'Texturas: Modo Offline',
-          );
-        }
+      .then(() => {
+        if (!cancelled) setVanillaReadyVersion((v) => v + 1);
       })
-      .catch(() => {
-        if (!cancelled) setTextureStatus('Texturas: Modo Offline');
-      });
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
   }, [schematic, packVersion]);
 
-  // Restore saved progress when schematic changes
   useEffect(() => {
     const saved = loadProgress(schematic.id, maxLayer);
     setCompletedLayers(new Set(saved.completedLayers));
@@ -131,7 +135,6 @@ export const App: React.FC = () => {
     setMeasurePoints({ a: null, b: null });
   }, [schematic.id, maxLayer]);
 
-  // Persist progress to localStorage
   useEffect(() => {
     try {
       const payload: SavedProgress = {
@@ -148,7 +151,7 @@ export const App: React.FC = () => {
 
   const handleLoadResourcePack = useCallback(async (file: File) => {
     setErrorMsg(null);
-    setLoadingMsg(`Cargando Resource Pack ${file.name}...`);
+    setLoadingMsg(`Cargando pack ${file.name}...`);
     try {
       const buffer = await file.arrayBuffer();
       const pack = await parseResourcePackZip(buffer, file.name);
@@ -175,7 +178,6 @@ export const App: React.FC = () => {
         await handleLoadResourcePack(file);
         return;
       }
-
       setErrorMsg(null);
       setLoadingMsg(`Cargando ${file.name}...`);
       try {
@@ -184,7 +186,7 @@ export const App: React.FC = () => {
         setSchematic(parsed);
         setViewMode('full');
       } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Error al leer el archivo de esquema';
+        const msg = err instanceof Error ? err.message : 'Error al leer el archivo';
         setErrorMsg(msg);
       } finally {
         setLoadingMsg(null);
@@ -234,7 +236,7 @@ export const App: React.FC = () => {
     });
   }, []);
 
-  // PC Keyboard shortcuts
+  // Keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
@@ -243,9 +245,11 @@ export const App: React.FC = () => {
       if (e.key === 'ArrowUp' || e.key === 'e' || e.key === 'E') {
         e.preventDefault();
         setActiveLayer((y) => Math.min(maxLayer, y + 1));
+        setViewMode((m) => (m === 'full' ? 'upToY' : m));
       } else if (e.key === 'ArrowDown' || e.key === 'q' || e.key === 'Q') {
         e.preventDefault();
         setActiveLayer((y) => Math.max(0, y - 1));
+        setViewMode((m) => (m === 'full' ? 'upToY' : m));
       } else if (e.key === '1') {
         setViewMode('full');
       } else if (e.key === '2') {
@@ -282,203 +286,324 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [maxLayer, activeLayer, triggerCameraPreset]);
 
-  // Global drag & drop handlers
-  const handleDragOver = (e: React.DragEvent) => {
-    e.preventDefault();
-    if (!isDragging) setIsDragging(true);
-  };
-
-  const handleDragLeave = (e: React.DragEvent) => {
-    if (e.currentTarget === e.target) setIsDragging(false);
-  };
-
-  const handleDrop = (e: React.DragEvent) => {
-    e.preventDefault();
-    setIsDragging(false);
-    const file = e.dataTransfer.files?.[0];
-    if (file) handleLoadFile(file);
-  };
+  const inspected = selectedBlock ?? hoveredBlock;
+  const inspectedProps = inspected ? Object.entries(inspected.state.properties) : [];
 
   return (
     <div
-      className="app-shell"
-      onDragOver={handleDragOver}
-      onDragLeave={handleDragLeave}
-      onDrop={handleDrop}
+      className="studio-root"
+      onDragOver={(e) => {
+        e.preventDefault();
+        if (!isDragging) setIsDragging(true);
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget === e.target) setIsDragging(false);
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        setIsDragging(false);
+        const file = e.dataTransfer.files?.[0];
+        if (file) handleLoadFile(file);
+      }}
     >
-      <TopBar
-        schematic={schematic}
-        viewMode={viewMode}
-        showGrid={showGrid}
-        ghostOpacity={ghostOpacity}
-        hideCompleted={hideCompleted}
-        measureMode={measureMode}
-        activePackName={activePackName}
-        onFileSelected={handleLoadFile}
-        onResourcePackSelected={handleLoadResourcePack}
-        onClearResourcePack={handleClearResourcePack}
-        onLoadDemo={handleLoadDemo}
-        onChangeViewMode={setViewMode}
-        onToggleGrid={() => setShowGrid((v) => !v)}
-        onToggleHideCompleted={() => setHideCompleted((v) => !v)}
-        onToggleMeasureMode={() => setMeasureMode((v) => !v)}
-        onChangeGhostOpacity={setGhostOpacity}
-        onCameraPreset={triggerCameraPreset}
+      {/* Full-bleed 100% Viewport 3D Canvas */}
+      <div className="canvas-stage">
+        <Suspense fallback={<div className="viewport-loading">Cargando visor 3D...</div>}>
+          <Viewport3D
+            schematic={schematic}
+            viewMode={viewMode}
+            activeLayer={activeLayer}
+            ghostOpacity={ghostOpacity}
+            showGrid={showGrid}
+            highlightedBlock={highlightedBlock}
+            cameraPresetRequest={cameraPresetRequest}
+            onHoverBlock={setHoveredBlock}
+            onSelectBlock={(blk) =>
+              setSelectedBlock((prev) =>
+                prev && blk && prev.x === blk.x && prev.y === blk.y && prev.z === blk.z
+                  ? null
+                  : blk,
+              )
+            }
+            selectedBlock={selectedBlock}
+            vanillaReadyVersion={vanillaReadyVersion}
+            worldOffset={worldOffset}
+            completedLayers={completedLayers}
+            checkedMaterials={checkedMaterials}
+            hideCompleted={hideCompleted}
+            measureMode={measureMode}
+            measurePoints={measurePoints}
+            onMeasureClick={handleMeasureClick}
+          />
+        </Suspense>
+      </div>
+
+      {/* Hidden file inputs */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".litematic,.schem,.schematic,.nbt"
+        hidden
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) handleLoadFile(f);
+          e.target.value = '';
+        }}
+      />
+      <input
+        ref={packInputRef}
+        type="file"
+        accept=".zip"
+        hidden
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) handleLoadResourcePack(f);
+          e.target.value = '';
+        }}
       />
 
-      <main className="workspace">
-        <section className="viewport-area">
-          <Suspense fallback={<div className="viewport-loading">Cargando visor 3D...</div>}>
-            <Viewport3D
-              schematic={schematic}
-              viewMode={viewMode}
-              activeLayer={activeLayer}
-              ghostOpacity={ghostOpacity}
-              showGrid={showGrid}
-              highlightedBlock={highlightedBlock}
-              cameraPresetRequest={cameraPresetRequest}
-              onHoverBlock={setHoveredBlock}
-              onSelectBlock={(blk) =>
-                setSelectedBlock((prev) =>
-                  prev && blk && prev.x === blk.x && prev.y === blk.y && prev.z === blk.z
-                    ? null
-                    : blk,
-                )
-              }
-              selectedBlock={selectedBlock}
-              vanillaReadyVersion={vanillaReadyVersion}
-              worldOffset={worldOffset}
-              completedLayers={completedLayers}
-              checkedMaterials={checkedMaterials}
-              hideCompleted={hideCompleted}
-              measureMode={measureMode}
-              measurePoints={measurePoints}
-              onMeasureClick={handleMeasureClick}
-            />
-          </Suspense>
+      {/* Top-Left Minimal Floating Header Pill */}
+      <header className="floating-top-left">
+        <div className="brand-pill">
+          <div className="brand-icon-wrap">
+            <Box size={15} />
+          </div>
+          <div className="brand-meta">
+            <strong>{schematic.metadata.name}</strong>
+            <span className="mono">
+              {schematic.size.x}×{schematic.size.y}×{schematic.size.z} ·{' '}
+              {schematic.metadata.totalBlocks.toLocaleString()} blq
+            </span>
+          </div>
+        </div>
 
-          {/* Axis legend & texture status pill */}
-          <div className="viewport-overlay-tl">
-            <div className="axis-legend mono">
-              <span className="status-dot" />
-              <span className="axis-x">+X Este</span>
-              <span className="axis-z">+Z Sur</span>
-              <span className="axis-y">
-                Y={activeLayer} (F3: {activeLayer + worldOffset.y})
-              </span>
-              <span className="muted">· {textureStatus}</span>
-            </div>
+        <button
+          className="pill-btn primary"
+          onClick={() => fileInputRef.current?.click()}
+          title="Abrir .litematic, .schem, .schematic o .nbt"
+        >
+          <FolderOpen size={14} />
+          Abrir
+        </button>
 
-            {measureMode && (
-              <div className="measure-hud mono">
-                <Ruler size={13} />
-                {!measurePoints.a ? (
-                  <span>Clic en el bloque A para iniciar medición</span>
-                ) : !measurePoints.b ? (
+        {activePackName ? (
+          <div className="pill-btn active-pack" title={`Resource Pack: ${activePackName}`}>
+            <Palette size={13} />
+            <span className="pack-label">{activePackName}</span>
+            <button onClick={handleClearResourcePack} title="Quitar Resource Pack">
+              <X size={12} />
+            </button>
+          </div>
+        ) : (
+          <button
+            className="pill-btn"
+            onClick={() => packInputRef.current?.click()}
+            title="Cargar Resource Pack (.zip)"
+          >
+            <Palette size={14} />
+            Pack
+          </button>
+        )}
+
+        <button className="pill-btn icon-only" onClick={handleLoadDemo} title="Casa de ejemplo">
+          <Home size={14} />
+        </button>
+      </header>
+
+      {/* Contextual Floating Inspector / Measure Chip (appears only when needed) */}
+      {(inspected || measureMode) && (
+        <div className={`floating-inspector ${drawerOpen ? 'with-drawer' : ''}`}>
+          {measureMode ? (
+            <div className="inspector-chip measure-chip mono">
+              <Ruler size={13} />
+              {!measurePoints.a ? (
+                <span>Regla: hacé clic en el bloque A</span>
+              ) : !measurePoints.b ? (
+                <span>
+                  A ({measurePoints.a.x + worldOffset.x}, {measurePoints.a.y + worldOffset.y},{' '}
+                  {measurePoints.a.z + worldOffset.z}) → Clic en bloque B
+                </span>
+              ) : (
+                <>
                   <span>
-                    Punto A ({measurePoints.a.x + worldOffset.x}, {measurePoints.a.y + worldOffset.y},{' '}
-                    {measurePoints.a.z + worldOffset.z}) → Clic en bloque B
-                  </span>
-                ) : (
-                  <span>
-                    ΔX:{Math.abs(measurePoints.b.x - measurePoints.a.x) + 1} · ΔY:
-                    {Math.abs(measurePoints.b.y - measurePoints.a.y) + 1} · ΔZ:
-                    {Math.abs(measurePoints.b.z - measurePoints.a.z) + 1} · Dist:{' '}
+                    {Math.abs(measurePoints.b.x - measurePoints.a.x) + 1}×
+                    {Math.abs(measurePoints.b.y - measurePoints.a.y) + 1}×
+                    {Math.abs(measurePoints.b.z - measurePoints.a.z) + 1} blq · Dist:{' '}
                     {Math.hypot(
                       measurePoints.b.x - measurePoints.a.x,
                       measurePoints.b.y - measurePoints.a.y,
                       measurePoints.b.z - measurePoints.a.z,
-                    ).toFixed(2)}{' '}
-                    blq
+                    ).toFixed(2)}
+                  </span>
+                  <button
+                    className="chip-x"
+                    onClick={() => setMeasurePoints({ a: null, b: null })}
+                    title="Limpiar"
+                  >
+                    <X size={12} />
+                  </button>
+                </>
+              )}
+            </div>
+          ) : (
+            inspected && (
+              <div className="inspector-chip">
+                <img
+                  className="block-thumb"
+                  src={vanillaAtlas.getSwatchDataUrl(inspected.state.name)}
+                  alt={formatBlockName(inspected.state.name)}
+                />
+                <strong>{formatBlockName(inspected.state.name)}</strong>
+                <span className="coord-tag mono">
+                  X:{inspected.x + worldOffset.x} Y:{inspected.y + worldOffset.y} Z:
+                  {inspected.z + worldOffset.z}
+                </span>
+                {inspectedProps.length > 0 && (
+                  <span className="prop-tag mono">
+                    {inspectedProps
+                      .slice(0, 3)
+                      .map(([k, v]) => `${k}=${v}`)
+                      .join(' · ')}
                   </span>
                 )}
+                {selectedBlock && (
+                  <button
+                    className="pin-btn"
+                    onClick={() => setSelectedBlock(null)}
+                    title="Soltar bloque fijado"
+                  >
+                    <Pin size={11} />
+                    <X size={11} />
+                  </button>
+                )}
               </div>
-            )}
-          </div>
+            )
+          )}
+        </div>
+      )}
 
-          {/* Bottom-left unobtrusive keycap shortcuts */}
-          <div className="viewport-overlay-bl">
-            <div className="shortcut-hints">
-              <span>
-                <kbd>↑↓</kbd> Capa
-              </span>
-              <span>
-                <kbd>1-4</kbd> Vista
-              </span>
-              <span>
-                <kbd>Espacio</kbd> Listo
-              </span>
-              <span>
-                <kbd>M</kbd> Regla
-              </span>
-              <span>
-                <kbd>H</kbd> Ocultar
-              </span>
-              <span>
-                <kbd>G</kbd> Grilla
-              </span>
-              <span>
-                <kbd>R</kbd> Centrar
-              </span>
-            </div>
-          </div>
+      {/* Minimal Floating Bottom-Center Control Dock */}
+      <nav className={`floating-bottom-dock ${drawerOpen ? 'with-drawer' : ''}`}>
+        <div className="dock-group">
+          <button
+            className={viewMode === 'full' ? 'active' : ''}
+            onClick={() => setViewMode('full')}
+            title="Vista 3D completa (1)"
+          >
+            <Box size={14} />
+            3D
+          </button>
+          <button
+            className={viewMode === 'upToY' ? 'active' : ''}
+            onClick={() => setViewMode('upToY')}
+            title="Capas hasta Y (2)"
+          >
+            <Layers size={14} />
+            Hasta Y
+          </button>
+          <button
+            className={viewMode === 'singleY' ? 'active' : ''}
+            onClick={() => setViewMode('singleY')}
+            title="Solo capa Y actual (3)"
+          >
+            <Slice size={14} />
+            Solo Y
+          </button>
+          <button
+            className={viewMode === 'topDown2D' ? 'active' : ''}
+            onClick={() => setViewMode('topDown2D')}
+            title="Plano 2D con coordenadas F3 (4)"
+          >
+            <MapIcon size={14} />
+            2D
+          </button>
+        </div>
 
-          {/* Vertical Layer Slider */}
-          <div className="layer-slider-dock">
-            <button
-              className="layer-step-btn"
-              onClick={() => setActiveLayer((y) => Math.min(maxLayer, y + 1))}
-              disabled={activeLayer >= maxLayer}
-              title="Subir 1 capa (↑ o E)"
-            >
-              <ChevronUp size={18} />
-            </button>
-
-            <div className="layer-readout mono">
-              <div className="layer-readout-main">
-                <span className="layer-label">Y</span>
-                <strong>{activeLayer}</strong>
-                <span className="layer-max">/{maxLayer}</span>
-              </div>
-              <span className="layer-f3-sub">F3 {activeLayer + worldOffset.y}</span>
-            </div>
-
-            <div className="vertical-range-wrap">
+        {viewMode !== 'full' && (
+          <>
+            <div className="dock-sep" />
+            <div className="dock-layer-ctrl">
+              <button
+                className="dock-icon-btn"
+                onClick={() => setActiveLayer((y) => Math.max(0, y - 1))}
+                disabled={activeLayer <= 0}
+                title="Bajar capa (↓)"
+              >
+                <ChevronDown size={15} />
+              </button>
+              <span className="dock-layer-num mono" title={`Altura F3: ${activeLayer + worldOffset.y}`}>
+                Y={activeLayer}
+              </span>
               <input
                 type="range"
-                className="vertical-range"
+                className="dock-slider"
                 min={0}
                 max={maxLayer}
                 step={1}
                 value={activeLayer}
-                onChange={(e) => {
-                  const next = parseInt(e.target.value, 10);
-                  setActiveLayer(next);
-                  if (viewMode === 'full') setViewMode('upToY');
-                }}
+                onChange={(e) => setActiveLayer(parseInt(e.target.value, 10))}
               />
+              <button
+                className="dock-icon-btn"
+                onClick={() => setActiveLayer((y) => Math.min(maxLayer, y + 1))}
+                disabled={activeLayer >= maxLayer}
+                title="Subir capa (↑)"
+              >
+                <ChevronUp size={15} />
+              </button>
             </div>
+          </>
+        )}
 
-            <button
-              className="layer-step-btn"
-              onClick={() => setActiveLayer((y) => Math.max(0, y - 1))}
-              disabled={activeLayer <= 0}
-              title="Bajar 1 capa (↓ o Q)"
-            >
-              <ChevronDown size={18} />
-            </button>
-          </div>
+        {viewMode === 'upToY' && (
+          <label className="dock-ghost" title="Opacidad de capas inferiores">
+            <input
+              type="range"
+              min={0.06}
+              max={0.6}
+              step={0.02}
+              value={ghostOpacity}
+              onChange={(e) => setGhostOpacity(parseFloat(e.target.value))}
+            />
+          </label>
+        )}
 
-          {errorMsg && (
-            <div className="toast toast-error">
-              <span>{errorMsg}</span>
-              <button onClick={() => setErrorMsg(null)}>×</button>
-            </div>
-          )}
+        <div className="dock-sep" />
 
-          {loadingMsg && <div className="toast toast-info">{loadingMsg}</div>}
-        </section>
+        <div className="dock-tools">
+          <button
+            className="dock-icon-btn"
+            onClick={() => triggerCameraPreset('iso')}
+            title="Centrar cámara (R)"
+          >
+            <RotateCcw size={14} />
+          </button>
+          <button
+            className={`dock-icon-btn ${measureMode ? 'active' : ''}`}
+            onClick={() => setMeasureMode((v) => !v)}
+            title="Regla de medición (M)"
+          >
+            <Ruler size={14} />
+          </button>
+          <button
+            className={`dock-icon-btn ${showGrid ? 'active' : ''}`}
+            onClick={() => setShowGrid((v) => !v)}
+            title="Grilla (G)"
+          >
+            <Grid3x3 size={14} />
+          </button>
+          <button
+            className={`dock-icon-btn ${drawerOpen ? 'active' : ''}`}
+            onClick={() => setDrawerOpen((v) => !v)}
+            title="Mostrar/ocultar Materiales y Capas"
+          >
+            <Package size={14} />
+          </button>
+        </div>
+      </nav>
 
+      {/* Collapsible Floating Right Drawer */}
+      {drawerOpen && (
         <MaterialsPanel
           schematic={schematic}
           activeLayer={activeLayer}
@@ -486,6 +611,8 @@ export const App: React.FC = () => {
           checkedMaterials={checkedMaterials}
           completedLayers={completedLayers}
           hideCompleted={hideCompleted}
+          worldOffset={worldOffset}
+          onChangeWorldOffset={setWorldOffset}
           onToggleHideCompleted={() => setHideCompleted((v) => !v)}
           onToggleHighlight={toggleHighlight}
           onToggleCheckedMaterial={toggleCheckedMaterial}
@@ -494,32 +621,27 @@ export const App: React.FC = () => {
             if (viewMode === 'full') setViewMode('upToY');
           }}
           onToggleLayerComplete={toggleLayerComplete}
+          onClose={() => setDrawerOpen(false)}
           vanillaReadyVersion={vanillaReadyVersion}
         />
-      </main>
+      )}
 
-      <InspectorBar
-        hoveredBlock={hoveredBlock}
-        selectedBlock={selectedBlock}
-        worldOffset={worldOffset}
-        measureMode={measureMode}
-        measurePoints={measurePoints}
-        onClearMeasure={() => setMeasurePoints({ a: null, b: null })}
-        onChangeWorldOffset={setWorldOffset}
-        onClearSelection={() => setSelectedBlock(null)}
-        vanillaReadyVersion={vanillaReadyVersion}
-      />
+      {/* Toasts */}
+      {errorMsg && (
+        <div className="toast toast-error">
+          <span>{errorMsg}</span>
+          <button onClick={() => setErrorMsg(null)}>×</button>
+        </div>
+      )}
+      {loadingMsg && <div className="toast toast-info">{loadingMsg}</div>}
 
+      {/* Drag & Drop Overlay */}
       {isDragging && (
         <div className="drop-overlay">
           <div className="drop-card">
-            <Upload size={40} />
-            <h2>Soltá tu plano o Resource Pack aquí</h2>
-            <p>
-              Soporta <strong>.litematic</strong>, <strong>.schem</strong>,{' '}
-              <strong>.schematic</strong>, <strong>.nbt</strong> y Resource Packs{' '}
-              <strong>.zip</strong> — 100% local en tu navegador.
-            </p>
+            <Upload size={36} />
+            <h2>Soltá tu archivo aquí</h2>
+            <p>.litematic · .schem · .schematic · .nbt · Resource Pack .zip</p>
           </div>
         </div>
       )}

@@ -122,8 +122,9 @@ export async function parseResourcePackZip(
 ): Promise<LoadedResourcePack> {
   const entries = parseZipCentralDirectory(buffer);
 
-  // Match assets/minecraft/textures/block/<name>.png (also legacy blocks/ for pre-1.13 packs)
+  // Match assets/minecraft/textures/block/<name>.png AND entity/chest/<name>.png
   const blockTexRegex = /(?:^|\/)assets\/minecraft\/textures\/blocks?\/([^/]+)\.png$/i;
+  const chestTexRegex = /(?:^|\/)assets\/minecraft\/textures\/entity\/chest\/([^/]+)\.png$/i;
   const mcmetaRegex = /(?:^|\/)pack\.mcmeta$/i;
 
   const textures = new Map<string, Blob>();
@@ -164,6 +165,22 @@ export async function parseResourcePackZip(
             const copy = new Uint8Array(data.byteLength);
             copy.set(data);
             textures.set(texName, new Blob([copy], { type: 'image/png' }));
+          })
+          .catch(() => {}),
+      );
+      continue;
+    }
+
+    const chestMatch = entry.fileName.match(chestTexRegex);
+    if (chestMatch) {
+      const chestKey = `entity/chest/${chestMatch[1].toLowerCase()}`;
+      tasks.push(
+        extractEntryBytes(buffer, entry)
+          .then((data) => {
+            if (!data || data.byteLength === 0) return;
+            const copy = new Uint8Array(data.byteLength);
+            copy.set(data);
+            textures.set(chestKey, new Blob([copy], { type: 'image/png' }));
           })
           .catch(() => {}),
       );

@@ -1,7 +1,20 @@
 import React, { useMemo, useState } from 'react';
-import { Check, Copy, Download, Eye, EyeOff, Layers, Package, Search } from 'lucide-react';
+import {
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  Download,
+  Eye,
+  EyeOff,
+  Layers,
+  Package,
+  Search,
+  SlidersHorizontal,
+  X,
+} from 'lucide-react';
 import { formatBlockName, formatStackCount, getBlockVisual } from '../data/blockColors';
-import { MaterialEntry, Schematic } from '../types/schematic';
+import { Coord3, MaterialEntry, Schematic } from '../types/schematic';
 import { vanillaAtlas } from '../viewer/vanillaTextures';
 
 interface MaterialsPanelProps {
@@ -11,11 +24,14 @@ interface MaterialsPanelProps {
   checkedMaterials: Set<string>;
   completedLayers: Set<number>;
   hideCompleted: boolean;
+  worldOffset: Coord3;
+  onChangeWorldOffset: (offset: Coord3) => void;
   onToggleHideCompleted: () => void;
   onToggleHighlight: (blockName: string) => void;
   onToggleCheckedMaterial: (blockName: string) => void;
   onSelectLayer: (layer: number) => void;
   onToggleLayerComplete: (layer: number) => void;
+  onClose: () => void;
   vanillaReadyVersion: number;
 }
 
@@ -26,18 +42,22 @@ export const MaterialsPanel: React.FC<MaterialsPanelProps> = ({
   checkedMaterials,
   completedLayers,
   hideCompleted,
+  worldOffset,
+  onChangeWorldOffset,
   onToggleHideCompleted,
   onToggleHighlight,
   onToggleCheckedMaterial,
   onSelectLayer,
   onToggleLayerComplete,
+  onClose,
   vanillaReadyVersion,
 }) => {
   void vanillaReadyVersion;
   const [tab, setTab] = useState<'materials' | 'layers'>('materials');
-  const [scope, setScope] = useState<'layer' | 'total'>('layer');
+  const [scope, setScope] = useState<'layer' | 'total'>('total');
   const [query, setQuery] = useState('');
   const [copiedMsg, setCopiedMsg] = useState(false);
+  const [showOffset, setShowOffset] = useState(false);
 
   const materials = useMemo<MaterialEntry[]>(() => {
     const sourceMap =
@@ -136,96 +156,111 @@ export const MaterialsPanel: React.FC<MaterialsPanelProps> = ({
   };
 
   return (
-    <aside className="sidebar">
-      <div className="sidebar-tabs">
-        <button
-          className={tab === 'materials' ? 'active' : ''}
-          onClick={() => setTab('materials')}
-        >
-          <Package size={14} />
-          Materiales
-        </button>
-        <button className={tab === 'layers' ? 'active' : ''} onClick={() => setTab('layers')}>
-          <Layers size={14} />
-          Capas ({completedCount}/{schematic.size.y})
+    <aside className="floating-drawer">
+      <div className="drawer-header">
+        <div className="drawer-tabs">
+          <button
+            className={tab === 'materials' ? 'active' : ''}
+            onClick={() => setTab('materials')}
+          >
+            <Package size={14} />
+            Materiales
+          </button>
+          <button className={tab === 'layers' ? 'active' : ''} onClick={() => setTab('layers')}>
+            <Layers size={14} />
+            Capas
+            <span className="tab-badge mono">
+              {completedCount}/{schematic.size.y}
+            </span>
+          </button>
+        </div>
+        <button className="icon-close-btn" onClick={onClose} title="Ocultar panel">
+          <X size={15} />
         </button>
       </div>
 
       {tab === 'materials' ? (
-        <div className="sidebar-body">
-          <div className="scope-row">
-            <button
-              className={scope === 'layer' ? 'active' : ''}
-              onClick={() => setScope('layer')}
-            >
-              Solo capa Y={activeLayer}
-            </button>
+        <div className="drawer-body">
+          <div className="scope-pill">
             <button
               className={scope === 'total' ? 'active' : ''}
               onClick={() => setScope('total')}
             >
-              Total casa
+              Total
+            </button>
+            <button
+              className={scope === 'layer' ? 'active' : ''}
+              onClick={() => setScope('layer')}
+            >
+              Capa Y={activeLayer}
             </button>
           </div>
 
-          <div className="search-box">
+          <div className="search-field">
             <Search size={14} />
             <input
               type="text"
-              placeholder="Buscar bloque..."
+              placeholder="Filtrar bloques..."
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
+            {query && (
+              <button className="clear-input-btn" onClick={() => setQuery('')}>
+                <X size={12} />
+              </button>
+            )}
           </div>
 
-          <div className="export-row">
+          <div className="drawer-actions">
             <button
-              className="mini-btn"
+              className="chip-btn"
               onClick={handleCopyMarkdown}
-              title="Copiar lista en formato Markdown"
+              title="Copiar lista Markdown"
               disabled={materials.length === 0}
             >
-              <Copy size={12} />
-              {copiedMsg ? '¡Copiado!' : 'MD'}
+              <Copy size={11} />
+              {copiedMsg ? 'Copiado' : 'MD'}
             </button>
             <button
-              className="mini-btn"
+              className="chip-btn"
               onClick={handleExportTxt}
-              title="Descargar lista como .TXT"
+              title="Descargar .TXT"
               disabled={materials.length === 0}
             >
-              <Download size={12} />
+              <Download size={11} />
               TXT
             </button>
             <button
-              className="mini-btn"
+              className="chip-btn"
               onClick={handleExportCsv}
-              title="Descargar lista como .CSV (Excel/Sheets)"
+              title="Descargar .CSV"
               disabled={materials.length === 0}
             >
-              <Download size={12} />
+              <Download size={11} />
               CSV
             </button>
             <button
-              className={`mini-btn ${hideCompleted ? 'active' : ''}`}
+              className={`chip-btn ${hideCompleted ? 'active' : ''}`}
               onClick={onToggleHideCompleted}
-              title="Ocultar en el 3D los bloques/capas marcados como listos (Tecla H)"
+              title="Ocultar bloques listos en el 3D (H)"
             >
-              <EyeOff size={12} />
-              {hideCompleted ? 'Ocultando' : 'Ocultar'}
+              <EyeOff size={11} />
+              {hideCompleted ? 'Ocultos' : 'Ocultar'}
             </button>
           </div>
 
           {highlightedBlock && (
-            <div className="highlight-banner">
+            <div className="highlight-chip">
               <span>Resaltando: {formatBlockName(highlightedBlock)}</span>
-              <button onClick={() => onToggleHighlight(highlightedBlock)}>Quitar</button>
+              <button onClick={() => onToggleHighlight(highlightedBlock)}>
+                <X size={12} />
+              </button>
             </div>
           )}
 
-          <div className="materials-list">
+          <div className="drawer-list">
             {materials.length === 0 ? (
-              <div className="empty-state">No hay bloques en esta vista.</div>
+              <div className="empty-state">Sin bloques en esta vista.</div>
             ) : (
               materials.map((mat) => {
                 const isChecked = checkedMaterials.has(mat.name);
@@ -233,31 +268,31 @@ export const MaterialsPanel: React.FC<MaterialsPanelProps> = ({
                 return (
                   <div
                     key={mat.name}
-                    className={`material-row ${isHighlighted ? 'highlighted' : ''} ${isChecked ? 'checked' : ''}`}
+                    className={`list-item ${isHighlighted ? 'highlighted' : ''} ${isChecked ? 'checked' : ''}`}
                   >
                     <button
-                      className="check-btn"
+                      className="check-circle"
                       onClick={() => onToggleCheckedMaterial(mat.name)}
-                      title="Marcar material como listo"
+                      title="Marcar material listo"
                     >
-                      {isChecked && <Check size={12} />}
+                      {isChecked && <Check size={11} />}
                     </button>
 
                     <button
-                      className="material-main"
+                      className="item-main"
                       onClick={() => onToggleHighlight(mat.name)}
-                      title="Clic para resaltar estos bloques en el 3D"
+                      title="Resaltar en 3D"
                     >
                       <img
                         className="block-thumb"
                         src={vanillaAtlas.getSwatchDataUrl(mat.name)}
                         alt={mat.displayName}
                       />
-                      <span className="material-name">{mat.displayName}</span>
-                      <span className="material-count mono" title={`${mat.count} bloques`}>
+                      <span className="item-title">{mat.displayName}</span>
+                      <span className="item-count mono" title={`${mat.count} bloques`}>
                         {formatStackCount(mat.count)}
                       </span>
-                      <span className="highlight-icon">
+                      <span className="item-eye">
                         {isHighlighted ? <Eye size={13} /> : <EyeOff size={13} />}
                       </span>
                     </button>
@@ -268,8 +303,8 @@ export const MaterialsPanel: React.FC<MaterialsPanelProps> = ({
           </div>
         </div>
       ) : (
-        <div className="sidebar-body">
-          <div className="layers-list">
+        <div className="drawer-body">
+          <div className="drawer-list">
             {Array.from({ length: schematic.size.y }, (_, idx) => schematic.size.y - 1 - idx).map(
               (y) => {
                 const count = schematic.layerBlockCounts[y];
@@ -278,18 +313,20 @@ export const MaterialsPanel: React.FC<MaterialsPanelProps> = ({
                 return (
                   <div
                     key={y}
-                    className={`layer-row ${isActive ? 'active' : ''} ${isDone ? 'done' : ''}`}
+                    className={`list-item ${isActive ? 'highlighted' : ''} ${isDone ? 'checked' : ''}`}
                   >
                     <button
-                      className="check-btn"
+                      className="check-circle"
                       onClick={() => onToggleLayerComplete(y)}
-                      title="Marcar capa como construida"
+                      title="Marcar capa construida"
                     >
-                      {isDone && <Check size={12} />}
+                      {isDone && <Check size={11} />}
                     </button>
-                    <button className="layer-main" onClick={() => onSelectLayer(y)}>
-                      <span className="mono">Capa Y={y}</span>
-                      <span className="layer-blocks">{count} bloques</span>
+                    <button className="item-main layer-item" onClick={() => onSelectLayer(y)}>
+                      <span className="mono">
+                        Y={y} <small className="muted">(F3: {y + worldOffset.y})</small>
+                      </span>
+                      <span className="muted mono">{count}</span>
                     </button>
                   </div>
                 );
@@ -299,18 +336,62 @@ export const MaterialsPanel: React.FC<MaterialsPanelProps> = ({
         </div>
       )}
 
-      <div className="sidebar-footer">
-        <div className="progress-header">
-          <span>Progreso</span>
-          <span className="mono">
-            {completedCount}/{schematic.size.y} ({progressPct}%)
-          </span>
-        </div>
-        <div className="progress-bar">
-          <div className="progress-fill" style={{ width: `${progressPct}%` }} />
-        </div>
+      <div className="drawer-footer">
         <button
-          className="btn btn-success full-width"
+          className="offset-toggle-btn"
+          onClick={() => setShowOffset((v) => !v)}
+        >
+          <span className="offset-toggle-left">
+            <SlidersHorizontal size={12} />
+            Coordenadas F3 ({worldOffset.x}, {worldOffset.y}, {worldOffset.z})
+          </span>
+          {showOffset ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+        </button>
+
+        {showOffset && (
+          <div className="offset-grid">
+            <label>
+              <span className="axis-x">X</span>
+              <input
+                type="number"
+                value={worldOffset.x}
+                onChange={(e) =>
+                  onChangeWorldOffset({ ...worldOffset, x: parseInt(e.target.value, 10) || 0 })
+                }
+              />
+            </label>
+            <label>
+              <span className="axis-y">Y</span>
+              <input
+                type="number"
+                value={worldOffset.y}
+                onChange={(e) =>
+                  onChangeWorldOffset({ ...worldOffset, y: parseInt(e.target.value, 10) || 0 })
+                }
+              />
+            </label>
+            <label>
+              <span className="axis-z">Z</span>
+              <input
+                type="number"
+                value={worldOffset.z}
+                onChange={(e) =>
+                  onChangeWorldOffset({ ...worldOffset, z: parseInt(e.target.value, 10) || 0 })
+                }
+              />
+            </label>
+          </div>
+        )}
+
+        <div className="progress-row">
+          <div className="progress-track">
+            <div className="progress-bar-fill" style={{ width: `${progressPct}%` }} />
+          </div>
+          <span className="mono muted">{progressPct}%</span>
+        </div>
+
+        <button
+          className="primary-cta"
           onClick={() => {
             onToggleLayerComplete(activeLayer);
             if (!completedLayers.has(activeLayer) && activeLayer < schematic.size.y - 1) {
@@ -319,10 +400,10 @@ export const MaterialsPanel: React.FC<MaterialsPanelProps> = ({
           }}
           title="Atajo: Barra espaciadora"
         >
-          <Check size={15} />
+          <Check size={14} />
           {completedLayers.has(activeLayer)
-            ? `Capa Y=${activeLayer} completada`
-            : `Marcar Y=${activeLayer} lista y subir`}
+            ? `Capa Y=${activeLayer} lista`
+            : `Completar Y=${activeLayer} y subir`}
         </button>
       </div>
     </aside>

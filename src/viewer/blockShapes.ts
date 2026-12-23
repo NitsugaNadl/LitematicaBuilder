@@ -8,6 +8,8 @@ export interface BoxPart {
   maxX: number;
   maxY: number;
   maxZ: number;
+  /** When true, maps the full 0..1 texture tile across each face of this part */
+  uvFull?: boolean;
   tileOverride?: TileId;
   tintedOverride?: boolean;
   colorOverride?: string;
@@ -340,28 +342,28 @@ export function getBlockShape(
       else if (facing === 'west') minZ = 0;
     }
 
-    const parts: BoxPart[] = [{ minX, minY: 0, minZ, maxX, maxY: 14 / 16, maxZ }];
+    const parts: BoxPart[] = [{ minX, minY: 0, minZ, maxX, maxY: 14 / 16, maxZ, uvFull: true }];
     const latchColor = s === 'ender_chest' ? '#e8c443' : '#d6b458';
     // 3D front latch nub
     if (facing === 'south') {
       parts.push({
         minX: 7 / 16, minY: 7 / 16, minZ: 15 / 16, maxX: 9 / 16, maxY: 11 / 16, maxZ: 1,
-        tileOverride: 'iron_metal', tintedOverride: true, colorOverride: latchColor,
+        uvFull: true, tileOverride: 'iron_metal', tintedOverride: true, colorOverride: latchColor,
       });
     } else if (facing === 'north') {
       parts.push({
         minX: 7 / 16, minY: 7 / 16, minZ: 0, maxX: 9 / 16, maxY: 11 / 16, maxZ: 1 / 16,
-        tileOverride: 'iron_metal', tintedOverride: true, colorOverride: latchColor,
+        uvFull: true, tileOverride: 'iron_metal', tintedOverride: true, colorOverride: latchColor,
       });
     } else if (facing === 'east') {
       parts.push({
         minX: 15 / 16, minY: 7 / 16, minZ: 7 / 16, maxX: 1, maxY: 11 / 16, maxZ: 9 / 16,
-        tileOverride: 'iron_metal', tintedOverride: true, colorOverride: latchColor,
+        uvFull: true, tileOverride: 'iron_metal', tintedOverride: true, colorOverride: latchColor,
       });
     } else {
       parts.push({
         minX: 0, minY: 7 / 16, minZ: 7 / 16, maxX: 1 / 16, maxY: 11 / 16, maxZ: 9 / 16,
-        tileOverride: 'iron_metal', tintedOverride: true, colorOverride: latchColor,
+        uvFull: true, tileOverride: 'iron_metal', tintedOverride: true, colorOverride: latchColor,
       });
     }
     return { isFullCube: false, parts };
@@ -433,14 +435,22 @@ export function getBlockShape(
     return { isFullCube: false, parts };
   }
 
-  // Lantern & Soul Lantern
+  // Lantern & Soul Lantern (exact Minecraft proportions + full-face UV mapping)
   if (s.includes('lantern') && s !== 'sea_lantern' && s !== 'jack_o_lantern') {
     const hanging = props.hanging === 'true';
     const baseY = hanging ? 1 / 16 : 0;
     const parts: BoxPart[] = [
-      // Glowing body
-      { minX: 5 / 16, minY: baseY, minZ: 5 / 16, maxX: 11 / 16, maxY: baseY + 7 / 16, maxZ: 11 / 16 },
-      // Iron top cap
+      // Glowing 6x7x6 body mapped 0..1 to the real Minecraft lantern.png sprite
+      {
+        minX: 5 / 16,
+        minY: baseY,
+        minZ: 5 / 16,
+        maxX: 11 / 16,
+        maxY: baseY + 7 / 16,
+        maxZ: 11 / 16,
+        uvFull: true,
+      },
+      // Delicate 4x2x4 dark iron top collar
       {
         minX: 6 / 16,
         minY: baseY + 7 / 16,
@@ -448,22 +458,25 @@ export function getBlockShape(
         maxX: 10 / 16,
         maxY: baseY + 9 / 16,
         maxZ: 10 / 16,
+        uvFull: true,
         tileOverride: 'iron_metal',
         tintedOverride: true,
-        colorOverride: '#3a3f4a',
+        colorOverride: '#2e333d',
       },
     ];
     if (hanging) {
+      // Thin delicate hanging chain link
       parts.push({
-        minX: 7 / 16,
+        minX: 7.4 / 16,
         minY: baseY + 9 / 16,
-        minZ: 7 / 16,
-        maxX: 9 / 16,
+        minZ: 7.4 / 16,
+        maxX: 8.6 / 16,
         maxY: 1,
-        maxZ: 9 / 16,
+        maxZ: 8.6 / 16,
+        uvFull: true,
         tileOverride: 'iron_metal',
         tintedOverride: true,
-        colorOverride: '#3a3f4a',
+        colorOverride: '#363c47',
       });
     }
     return { isFullCube: false, parts };
@@ -477,12 +490,12 @@ export function getBlockShape(
       const z0 = f === 'south' ? 0 : f === 'north' ? 12 / 16 : 7 / 16;
       return {
         isFullCube: false,
-        parts: [{ minX: x0, minY: 3 / 16, minZ: z0, maxX: x0 + 2 / 16, maxY: 13 / 16, maxZ: z0 + 2 / 16 }],
+        parts: [{ minX: x0, minY: 3 / 16, minZ: z0, maxX: x0 + 2 / 16, maxY: 13 / 16, maxZ: z0 + 2 / 16, uvFull: true }],
       };
     }
     return {
       isFullCube: false,
-      parts: [{ minX: 7 / 16, minY: 0, minZ: 7 / 16, maxX: 9 / 16, maxY: 10 / 16, maxZ: 9 / 16 }],
+      parts: [{ minX: 7 / 16, minY: 0, minZ: 7 / 16, maxX: 9 / 16, maxY: 10 / 16, maxZ: 9 / 16, uvFull: true }],
     };
   }
 
@@ -710,25 +723,25 @@ export function getBlockShape(
     if (axis === 'x') {
       return {
         isFullCube: false,
-        parts: [{ minX: 0, minY: 6.5 / 16, minZ: 6.5 / 16, maxX: 1, maxY: 9.5 / 16, maxZ: 9.5 / 16 }],
+        parts: [{ minX: 0, minY: 6.5 / 16, minZ: 6.5 / 16, maxX: 1, maxY: 9.5 / 16, maxZ: 9.5 / 16, uvFull: true }],
       };
     }
     if (axis === 'z') {
       return {
         isFullCube: false,
-        parts: [{ minX: 6.5 / 16, minY: 6.5 / 16, minZ: 0, maxX: 9.5 / 16, maxY: 9.5 / 16, maxZ: 1 }],
+        parts: [{ minX: 6.5 / 16, minY: 6.5 / 16, minZ: 0, maxX: 9.5 / 16, maxY: 9.5 / 16, maxZ: 1, uvFull: true }],
       };
     }
     return {
       isFullCube: false,
-      parts: [{ minX: 6.5 / 16, minY: 0, minZ: 6.5 / 16, maxX: 9.5 / 16, maxY: 1, maxZ: 9.5 / 16 }],
+      parts: [{ minX: 6.5 / 16, minY: 0, minZ: 6.5 / 16, maxX: 9.5 / 16, maxY: 1, maxZ: 9.5 / 16, uvFull: true }],
     };
   }
 
   // Flower pot & potted plants (terracotta pot + dirt + stem/blossom)
   if (s === 'flower_pot' || s.startsWith('potted_')) {
     const parts: BoxPart[] = [
-      { minX: 5 / 16, minY: 0, minZ: 5 / 16, maxX: 11 / 16, maxY: 6 / 16, maxZ: 11 / 16 },
+      { minX: 5 / 16, minY: 0, minZ: 5 / 16, maxX: 11 / 16, maxY: 6 / 16, maxZ: 11 / 16, uvFull: true },
       {
         minX: 6 / 16, minY: 4 / 16, minZ: 6 / 16, maxX: 10 / 16, maxY: 6.2 / 16, maxZ: 10 / 16,
         tileOverride: 'dirt', tintedOverride: false,
