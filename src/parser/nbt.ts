@@ -42,10 +42,12 @@ class NbtReader {
   private view: DataView;
   private bytes: Uint8Array;
   private offset = 0;
+  private littleEndian: boolean;
 
-  constructor(buffer: ArrayBuffer) {
+  constructor(buffer: ArrayBuffer, littleEndian = false) {
     this.view = new DataView(buffer);
     this.bytes = new Uint8Array(buffer);
+    this.littleEndian = littleEndian;
   }
 
   readByte(): number {
@@ -55,37 +57,37 @@ class NbtReader {
   }
 
   readUShort(): number {
-    const v = this.view.getUint16(this.offset, false);
+    const v = this.view.getUint16(this.offset, this.littleEndian);
     this.offset += 2;
     return v;
   }
 
   readShort(): number {
-    const v = this.view.getInt16(this.offset, false);
+    const v = this.view.getInt16(this.offset, this.littleEndian);
     this.offset += 2;
     return v;
   }
 
   readInt(): number {
-    const v = this.view.getInt32(this.offset, false);
+    const v = this.view.getInt32(this.offset, this.littleEndian);
     this.offset += 4;
     return v;
   }
 
   readLong(): bigint {
-    const v = this.view.getBigInt64(this.offset, false);
+    const v = this.view.getBigInt64(this.offset, this.littleEndian);
     this.offset += 8;
     return v;
   }
 
   readFloat(): number {
-    const v = this.view.getFloat32(this.offset, false);
+    const v = this.view.getFloat32(this.offset, this.littleEndian);
     this.offset += 4;
     return v;
   }
 
   readDouble(): number {
-    const v = this.view.getFloat64(this.offset, false);
+    const v = this.view.getFloat64(this.offset, this.littleEndian);
     this.offset += 8;
     return v;
   }
@@ -137,7 +139,7 @@ class NbtReader {
         const len = this.readInt();
         const arr = new Int32Array(len);
         for (let i = 0; i < len; i++) {
-          arr[i] = this.view.getInt32(this.offset + i * 4, false);
+          arr[i] = this.view.getInt32(this.offset + i * 4, this.littleEndian);
         }
         this.offset += len * 4;
         return arr;
@@ -146,7 +148,7 @@ class NbtReader {
         const len = this.readInt();
         const arr = new BigInt64Array(len);
         for (let i = 0; i < len; i++) {
-          arr[i] = this.view.getBigInt64(this.offset + i * 8, false);
+          arr[i] = this.view.getBigInt64(this.offset + i * 8, this.littleEndian);
         }
         this.offset += len * 8;
         return arr;
@@ -178,12 +180,23 @@ export async function maybeGunzip(buffer: ArrayBuffer): Promise<ArrayBuffer> {
     const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
     return await new Response(stream).arrayBuffer();
   }
+  // ZLIB magic header: 0x78 0x01 | 0x78 0x5e | 0x78 0x9c | 0x78 0xda
+  if (
+    bytes.length >= 2 &&
+    bytes[0] === 0x78 &&
+    (bytes[1] === 0x01 || bytes[1] === 0x5e || bytes[1] === 0x9c || bytes[1] === 0xda)
+  ) {
+    if (typeof DecompressionStream !== 'undefined') {
+      const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate'));
+      return await new Response(stream).arrayBuffer();
+    }
+  }
   return buffer;
 }
 
-export async function parseNbt(buffer: ArrayBuffer): Promise<ParsedNbt> {
+export async function parseNbt(buffer: ArrayBuffer, littleEndian = false): Promise<ParsedNbt> {
   const raw = await maybeGunzip(buffer);
-  const reader = new NbtReader(raw);
+  const reader = new NbtReader(raw, littleEndian);
   const rootType = reader.readByte();
   if (rootType !== TAG_COMPOUND) {
     throw new Error(`El archivo no es un NBT Compound válido (root tag: ${rootType}).`);

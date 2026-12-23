@@ -3,6 +3,7 @@ import {
   Box,
   ChevronDown,
   ChevronUp,
+  Clock,
   FolderOpen,
   Grid3x3,
   Home,
@@ -14,13 +15,25 @@ import {
   RotateCcw,
   Ruler,
   Slice,
+  Sparkles,
   Upload,
   X,
 } from 'lucide-react';
+import { AiBuilderModal } from './components/AiBuilderModal';
+import { HistoryModal } from './components/HistoryModal';
 import { MaterialsPanel } from './components/MaterialsPanel';
 import { formatBlockName } from './data/blockColors';
 import { createDemoHouseSchematic } from './data/demoHouse';
 import { parseSchematicFile } from './parser/schematicLoader';
+import {
+  clearHistory,
+  deleteHistoryEntry,
+  HistoryMeta,
+  listHistory,
+  loadHistorySchematic,
+  saveFileToHistory,
+  saveGeneratedToHistory,
+} from './storage/schematicHistory';
 import {
   CameraPreset,
   Coord3,
@@ -86,6 +99,9 @@ export const App: React.FC = () => {
   const [measureMode, setMeasureMode] = useState<boolean>(false);
   const [measurePoints, setMeasurePoints] = useState<MeasurePoints>({ a: null, b: null });
   const [drawerOpen, setDrawerOpen] = useState<boolean>(true);
+  const [historyOpen, setHistoryOpen] = useState<boolean>(false);
+  const [aiModalOpen, setAiModalOpen] = useState<boolean>(false);
+  const [historyItems, setHistoryItems] = useState<HistoryMeta[]>([]);
 
   const [highlightedBlock, setHighlightedBlock] = useState<string | null>(null);
   const [hoveredBlock, setHoveredBlock] = useState<HoveredBlock | null>(null);
@@ -109,6 +125,14 @@ export const App: React.FC = () => {
   const packInputRef = useRef<HTMLInputElement | null>(null);
 
   const maxLayer = Math.max(0, schematic.size.y - 1);
+
+  const refreshHistory = useCallback(() => {
+    listHistory().then(setHistoryItems).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    refreshHistory();
+  }, [refreshHistory]);
 
   useEffect(() => {
     let cancelled = false;
@@ -185,6 +209,8 @@ export const App: React.FC = () => {
         const parsed = await parseSchematicFile(buffer, file.name);
         setSchematic(parsed);
         setViewMode('full');
+        await saveFileToHistory(parsed, file.name, buffer);
+        refreshHistory();
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Error al leer el archivo';
         setErrorMsg(msg);
@@ -192,7 +218,52 @@ export const App: React.FC = () => {
         setLoadingMsg(null);
       }
     },
-    [handleLoadResourcePack],
+    [handleLoadResourcePack, refreshHistory],
+  );
+
+  const handleSelectHistory = useCallback(
+    async (id: string) => {
+      setErrorMsg(null);
+      setLoadingMsg('Abriendo desde historial...');
+      try {
+        const loaded = await loadHistorySchematic(id);
+        if (loaded) {
+          setSchematic(loaded);
+          setViewMode('full');
+          setHistoryOpen(false);
+          refreshHistory();
+        }
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : 'No se pudo abrir desde el historial.');
+      } finally {
+        setLoadingMsg(null);
+      }
+    },
+    [refreshHistory],
+  );
+
+  const handleDeleteHistory = useCallback(
+    async (id: string) => {
+      await deleteHistoryEntry(id);
+      refreshHistory();
+    },
+    [refreshHistory],
+  );
+
+  const handleClearHistory = useCallback(async () => {
+    await clearHistory();
+    refreshHistory();
+  }, [refreshHistory]);
+
+  const handleAiGenerated = useCallback(
+    async (generated: Schematic, prompt: string) => {
+      setSchematic(generated);
+      setViewMode('full');
+      setAiModalOpen(false);
+      await saveGeneratedToHistory(generated, prompt);
+      refreshHistory();
+    },
+    [refreshHistory],
   );
 
   const handleLoadDemo = useCallback(() => {
@@ -342,7 +413,7 @@ export const App: React.FC = () => {
       <input
         ref={fileInputRef}
         type="file"
-        accept=".litematic,.schem,.schematic,.nbt"
+        accept=".litematic,.schem,.schematic,.nbt,.mcstructure,.blueprint,.bp"
         hidden
         onChange={(e) => {
           const f = e.target.files?.[0];
@@ -380,10 +451,31 @@ export const App: React.FC = () => {
         <button
           className="pill-btn primary"
           onClick={() => fileInputRef.current?.click()}
-          title="Abrir .litematic, .schem, .schematic o .nbt"
+          title="Abrir .litematic, .schem, .schematic, .nbt, .mcstructure, .blueprint o .bp"
         >
           <FolderOpen size={14} />
           Abrir
+        </button>
+
+        <button
+          className="pill-btn ai-btn"
+          onClick={() => setAiModalOpen(true)}
+          title="Construir con IA a partir de un prompt"
+        >
+          <Sparkles size={14} />
+          Crear IA
+        </button>
+
+        <button
+          className="pill-btn"
+          onClick={() => setHistoryOpen(true)}
+          title="Historial de archivos abiertos"
+        >
+          <Clock size={14} />
+          Historial
+          {historyItems.length > 0 && (
+            <span className="pill-count mono">{historyItems.length}</span>
+          )}
         </button>
 
         {activePackName ? (
@@ -626,6 +718,25 @@ export const App: React.FC = () => {
         />
       )}
 
+      {/* Modals */}
+      {historyOpen && (
+        <HistoryModal
+          items={historyItems}
+          activeSchematicId={schematic.id}
+          onSelect={handleSelectHistory}
+          onDelete={handleDeleteHistory}
+          onClearAll={handleClearHistory}
+          onClose={() => setHistoryOpen(false)}
+        />
+      )}
+
+      {aiModalOpen && (
+        <AiBuilderModal
+          onGenerated={handleAiGenerated}
+          onClose={() => setAiModalOpen(false)}
+        />
+      )}
+
       {/* Toasts */}
       {errorMsg && (
         <div className="toast toast-error">
@@ -641,7 +752,9 @@ export const App: React.FC = () => {
           <div className="drop-card">
             <Upload size={36} />
             <h2>Soltá tu archivo aquí</h2>
-            <p>.litematic · .schem · .schematic · .nbt · Resource Pack .zip</p>
+            <p>
+              .litematic · .schem · .schematic · .nbt · .mcstructure · .blueprint · .bp · Pack .zip
+            </p>
           </div>
         </div>
       )}
