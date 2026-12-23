@@ -110,29 +110,34 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     const cx = sch.size.x / 2;
     const cy = sch.size.y / 2;
     const cz = sch.size.z / 2;
-    const radius = Math.max(sch.size.x, sch.size.y, sch.size.z, 8);
-    const dist = radius * 1.65;
+    // Bounding-sphere framing so the entire build fits cleanly with comfortable margin
+    const sphereRadius = Math.max(
+      Math.hypot(sch.size.x, sch.size.y, sch.size.z) * 0.5,
+      6,
+    );
+    const fovRad = THREE.MathUtils.degToRad(camera.fov);
+    const fitDist = (sphereRadius / Math.sin(fovRad / 2)) * 1.15;
 
     controls.target.set(cx, cy, cz);
 
     switch (preset) {
       case 'iso':
-        camera.position.set(cx + dist * 0.78, cy + dist * 0.65, cz + dist * 0.78);
+        camera.position.set(cx + fitDist * 0.65, cy + fitDist * 0.48, cz + fitDist * 0.65);
         break;
       case 'north':
-        camera.position.set(cx, cy + dist * 0.25, cz - dist * 1.15);
+        camera.position.set(cx, cy + fitDist * 0.22, cz - fitDist);
         break;
       case 'south':
-        camera.position.set(cx, cy + dist * 0.25, cz + dist * 1.15);
+        camera.position.set(cx, cy + fitDist * 0.22, cz + fitDist);
         break;
       case 'east':
-        camera.position.set(cx + dist * 1.15, cy + dist * 0.25, cz);
+        camera.position.set(cx + fitDist, cy + fitDist * 0.22, cz);
         break;
       case 'west':
-        camera.position.set(cx - dist * 1.15, cy + dist * 0.25, cz);
+        camera.position.set(cx - fitDist, cy + fitDist * 0.22, cz);
         break;
       case 'top':
-        camera.position.set(cx, cy + dist * 1.35, cz + 0.01);
+        camera.position.set(cx, cy + fitDist * 1.1, cz + 0.01);
         break;
     }
 
@@ -388,6 +393,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);
       }
+      // Reset so React 19 StrictMode remount re-initializes grid and camera framing
+      prevSchematicIdRef.current = null;
     };
   }, []);
 

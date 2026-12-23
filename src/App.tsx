@@ -63,7 +63,7 @@ function loadProgress(id: string, maxY: number): SavedProgress {
 
 export const App: React.FC = () => {
   const [schematic, setSchematic] = useState<Schematic>(() => createDemoHouseSchematic());
-  const [viewMode, setViewMode] = useState<ViewMode>('upToY');
+  const [viewMode, setViewMode] = useState<ViewMode>('full');
   const [activeLayer, setActiveLayer] = useState<number>(3);
   const [ghostOpacity, setGhostOpacity] = useState<number>(0.24);
   const [showGrid, setShowGrid] = useState<boolean>(true);
@@ -182,7 +182,7 @@ export const App: React.FC = () => {
         const buffer = await file.arrayBuffer();
         const parsed = await parseSchematicFile(buffer, file.name);
         setSchematic(parsed);
-        setViewMode('upToY');
+        setViewMode('full');
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Error al leer el archivo de esquema';
         setErrorMsg(msg);
@@ -196,7 +196,7 @@ export const App: React.FC = () => {
   const handleLoadDemo = useCallback(() => {
     setErrorMsg(null);
     setSchematic(createDemoHouseSchematic());
-    setViewMode('upToY');
+    setViewMode('full');
   }, []);
 
   const triggerCameraPreset = useCallback((preset: CameraPreset) => {

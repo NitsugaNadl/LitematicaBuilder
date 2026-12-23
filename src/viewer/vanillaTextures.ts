@@ -406,6 +406,22 @@ export function getVanillaBlockFaceMap(state: BlockState): VanillaBlockFaceMap {
   return uniformVanilla(base);
 }
 
+/**
+ * Minecraft textures that are UV-mapped sprites surrounded by transparent margins
+ * inside a 16x16 frame. Cropping to their opaque region fills the atlas tile so
+ * non-cube 3D models (lanterns, torches, chains, flower pots) never sample alpha=0.
+ */
+const SPRITE_CROPS: Record<string, { x: number; y: number; w: number; h: number }> = {
+  lantern: { x: 0, y: 2, w: 6, h: 7 },
+  soul_lantern: { x: 0, y: 2, w: 6, h: 7 },
+  torch: { x: 7, y: 6, w: 2, h: 10 },
+  soul_torch: { x: 7, y: 6, w: 2, h: 10 },
+  redstone_torch: { x: 7, y: 6, w: 2, h: 10 },
+  flower_pot: { x: 5, y: 10, w: 6, h: 6 },
+  chain: { x: 0, y: 0, w: 3, h: 16 },
+  lever: { x: 7, y: 6, w: 2, h: 10 },
+};
+
 // === Dynamic Atlas Manager ===
 
 class VanillaAtlasManager {
@@ -534,13 +550,27 @@ class VanillaAtlasManager {
     dx: number,
     dy: number,
     tintHex?: string,
+    textureName?: string,
   ) {
     // Crop top square frame (works for 16x16 vanilla, 32x32 Faithful, 64x64 packs, and animated vertical strips)
-    const sw = img.naturalWidth || 16;
-    const sh = Math.min(img.naturalHeight || sw, sw);
+    const frameW = img.naturalWidth || 16;
+    const frameH = Math.min(img.naturalHeight || frameW, frameW);
+
+    let sx = 0;
+    let sy = 0;
+    let sw = frameW;
+    let sh = frameH;
+
+    const crop = textureName ? SPRITE_CROPS[textureName] : undefined;
+    if (crop) {
+      sx = (crop.x / 16) * frameW;
+      sy = (crop.y / 16) * frameH;
+      sw = (crop.w / 16) * frameW;
+      sh = (crop.h / 16) * frameH;
+    }
 
     if (!tintHex) {
-      targetCtx.drawImage(img, 0, 0, sw, sh, dx, dy, VANILLA_TILE_SIZE, VANILLA_TILE_SIZE);
+      targetCtx.drawImage(img, sx, sy, sw, sh, dx, dy, VANILLA_TILE_SIZE, VANILLA_TILE_SIZE);
       return;
     }
 
@@ -549,12 +579,12 @@ class VanillaAtlasManager {
     tmp.height = VANILLA_TILE_SIZE;
     const tctx = tmp.getContext('2d')!;
     tctx.imageSmoothingEnabled = false;
-    tctx.drawImage(img, 0, 0, sw, sh, 0, 0, VANILLA_TILE_SIZE, VANILLA_TILE_SIZE);
+    tctx.drawImage(img, sx, sy, sw, sh, 0, 0, VANILLA_TILE_SIZE, VANILLA_TILE_SIZE);
     tctx.globalCompositeOperation = 'multiply';
     tctx.fillStyle = tintHex;
     tctx.fillRect(0, 0, VANILLA_TILE_SIZE, VANILLA_TILE_SIZE);
     tctx.globalCompositeOperation = 'destination-in';
-    tctx.drawImage(img, 0, 0, sw, sh, 0, 0, VANILLA_TILE_SIZE, VANILLA_TILE_SIZE);
+    tctx.drawImage(img, sx, sy, sw, sh, 0, 0, VANILLA_TILE_SIZE, VANILLA_TILE_SIZE);
 
     targetCtx.drawImage(tmp, dx, dy);
   }
@@ -621,10 +651,17 @@ class VanillaAtlasManager {
 
         if (baseImg) {
           if (overlayImg) {
-            this.drawImageTintedToTile(this.ctx, baseImg, ox, oy);
-            this.drawImageTintedToTile(this.ctx, overlayImg, ox, oy, spec.tintHex);
+            this.drawImageTintedToTile(this.ctx, baseImg, ox, oy, undefined, spec.textureName);
+            this.drawImageTintedToTile(
+              this.ctx,
+              overlayImg,
+              ox,
+              oy,
+              spec.tintHex,
+              spec.overlayTextureName,
+            );
           } else {
-            this.drawImageTintedToTile(this.ctx, baseImg, ox, oy, spec.tintHex);
+            this.drawImageTintedToTile(this.ctx, baseImg, ox, oy, spec.tintHex, spec.textureName);
           }
           loadedVanilla += 1;
         } else {
