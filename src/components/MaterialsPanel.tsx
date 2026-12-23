@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Check, Eye, EyeOff, Layers, Package, Search } from 'lucide-react';
 import { formatBlockName, formatStackCount, getBlockVisual } from '../data/blockColors';
 import { MaterialEntry, Schematic } from '../types/schematic';
+import { vanillaAtlas } from '../viewer/vanillaTextures';
 
 interface MaterialsPanelProps {
   schematic: Schematic;
@@ -13,6 +14,7 @@ interface MaterialsPanelProps {
   onToggleCheckedMaterial: (blockName: string) => void;
   onSelectLayer: (layer: number) => void;
   onToggleLayerComplete: (layer: number) => void;
+  vanillaReadyVersion: number;
 }
 
 export const MaterialsPanel: React.FC<MaterialsPanelProps> = ({
@@ -25,7 +27,9 @@ export const MaterialsPanel: React.FC<MaterialsPanelProps> = ({
   onToggleCheckedMaterial,
   onSelectLayer,
   onToggleLayerComplete,
+  vanillaReadyVersion,
 }) => {
+  void vanillaReadyVersion;
   const [tab, setTab] = useState<'materials' | 'layers'>('materials');
   const [scope, setScope] = useState<'layer' | 'total'>('layer');
   const [query, setQuery] = useState('');
@@ -145,12 +149,10 @@ export const MaterialsPanel: React.FC<MaterialsPanelProps> = ({
                       onClick={() => onToggleHighlight(mat.name)}
                       title="Clic para resaltar estos bloques en el 3D"
                     >
-                      <span
-                        className="color-swatch"
-                        style={{
-                          backgroundColor: mat.color,
-                          opacity: mat.translucent ? 0.65 : 1,
-                        }}
+                      <img
+                        className="block-thumb"
+                        src={vanillaAtlas.getSwatchDataUrl(mat.name)}
+                        alt={mat.displayName}
                       />
                       <span className="material-name">{mat.displayName}</span>
                       <span className="material-count mono" title={`${mat.count} bloques`}>

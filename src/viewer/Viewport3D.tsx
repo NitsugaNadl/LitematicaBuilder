@@ -2,7 +2,9 @@ import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { CameraPreset, HoveredBlock, Schematic, ViewMode } from '../types/schematic';
-import { buildHighlightGeometry, buildLayerGeometries, createVoxelTexture } from './mesher';
+import { buildHighlightGeometry, buildLayerGeometries } from './mesher';
+import { getMinecraftAtlasTexture } from './textureAtlas';
+import { vanillaAtlas } from './vanillaTextures';
 
 interface Viewport3DProps {
   schematic: Schematic;
@@ -15,6 +17,7 @@ interface Viewport3DProps {
   onHoverBlock: (block: HoveredBlock | null) => void;
   onSelectBlock: (block: HoveredBlock | null) => void;
   selectedBlock: HoveredBlock | null;
+  vanillaReadyVersion: number;
 }
 
 interface LayerMeshEntry {
@@ -34,10 +37,10 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   onHoverBlock,
   onSelectBlock,
   selectedBlock,
+  vanillaReadyVersion,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
 
-  // Refs to mutable Three.js objects
   const sceneRef = useRef<THREE.Scene | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
@@ -48,7 +51,6 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   const hoverBoxRef = useRef<THREE.LineSegments | null>(null);
   const selectBoxRef = useRef<THREE.LineSegments | null>(null);
 
-  // Shared materials
   const materialsRef = useRef<{
     activeOpaque: THREE.MeshLambertMaterial;
     activeTranslucent: THREE.MeshLambertMaterial;
@@ -58,7 +60,6 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     highlight: THREE.MeshBasicMaterial;
   } | null>(null);
 
-  // Keep latest props accessible inside event listeners
   const stateRef = useRef({
     schematic,
     viewMode,
@@ -68,7 +69,6 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   });
   stateRef.current = { schematic, viewMode, activeLayer, onHoverBlock, onSelectBlock };
 
-  // Helper to move camera to a preset around schematic center
   const applyCameraPreset = (preset: CameraPreset, sch: Schematic) => {
     const camera = cameraRef.current;
     const controls = controlsRef.current;
@@ -136,48 +136,48 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     controls.minDistance = 2;
     controlsRef.current = controls;
 
-    // Balanced daylight-style lighting for clear block readability
-    const hemiLight = new THREE.HemisphereLight('#f2f7ff', '#3a4252', 1.15);
+    // Crisp daylight lighting tuned for pixel-art block textures
+    const hemiLight = new THREE.HemisphereLight('#f5f9ff', '#414b5e', 1.25);
     scene.add(hemiLight);
 
     const dirLight1 = new THREE.DirectionalLight('#ffffff', 0.85);
     dirLight1.position.set(60, 120, 80);
     scene.add(dirLight1);
 
-    const dirLight2 = new THREE.DirectionalLight('#b9d4ff', 0.35);
+    const dirLight2 = new THREE.DirectionalLight('#c4dcff', 0.35);
     dirLight2.position.set(-70, 50, -60);
     scene.add(dirLight2);
 
-    // Shared voxel texture & materials
-    const voxelTex = createVoxelTexture();
+    // Shared 16x16 Minecraft Texture Atlas
+    const atlasTex = getMinecraftAtlasTexture();
     const materials = {
       activeOpaque: new THREE.MeshLambertMaterial({
-        map: voxelTex,
+        map: atlasTex,
         vertexColors: true,
       }),
       activeTranslucent: new THREE.MeshLambertMaterial({
-        map: voxelTex,
+        map: atlasTex,
         vertexColors: true,
         transparent: true,
-        opacity: 0.62,
+        opacity: 0.9,
         depthWrite: false,
       }),
       ghostOpaque: new THREE.MeshLambertMaterial({
-        map: voxelTex,
+        map: atlasTex,
         vertexColors: true,
         transparent: true,
-        opacity: 0.22,
+        opacity: 0.24,
         depthWrite: false,
       }),
       ghostTranslucent: new THREE.MeshLambertMaterial({
-        map: voxelTex,
+        map: atlasTex,
         vertexColors: true,
         transparent: true,
-        opacity: 0.12,
+        opacity: 0.14,
         depthWrite: false,
       }),
       dimOpaque: new THREE.MeshLambertMaterial({
-        map: voxelTex,
+        map: atlasTex,
         vertexColors: true,
         transparent: true,
         opacity: 0.18,
@@ -200,7 +200,6 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     scene.add(gridGroup);
     gridGroupRef.current = gridGroup;
 
-    // Hover & Selection wireframe boxes
     const boxEdges = new THREE.EdgesGeometry(new THREE.BoxGeometry(1.02, 1.02, 1.02));
     const hoverBox = new THREE.LineSegments(
       boxEdges,
@@ -218,7 +217,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     scene.add(selectBox);
     selectBoxRef.current = selectBox;
 
-    // Raycasting for hover & click
+    // Raycasting for hover & click (works on thin panes/carpets/stairs too)
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
     let pointerDownPos = { x: 0, y: 0 };
@@ -233,7 +232,6 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       const { schematic: sch, viewMode: mode, activeLayer: layerY } = stateRef.current;
       const targets: THREE.Object3D[] = [];
       for (const entry of layerMeshesRef.current) {
-        // Prioritize active layer in layer-slicing modes
         const isInteractable =
           mode === 'full' ||
           (mode === 'singleY' && entry.y === layerY) ||
@@ -251,8 +249,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       const hit = hits[0];
       if (!hit.face) return null;
 
-      // Step slightly inside the hit face along -normal to land inside the exact voxel
-      const p = hit.point.clone().addScaledVector(hit.face.normal, -0.05);
+      // Tiny inset (-0.01) ensures thin panes, carpets, and torches resolve to their exact voxel
+      const p = hit.point.clone().addScaledVector(hit.face.normal, -0.01);
       const vx = Math.floor(p.x);
       const vy = Math.floor(p.y);
       const vz = Math.floor(p.z);
@@ -293,7 +291,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       if (e.button !== 0) return;
       const dx = e.clientX - pointerDownPos.x;
       const dy = e.clientY - pointerDownPos.y;
-      if (Math.hypot(dx, dy) > 5) return; // Was a drag, not a click
+      if (Math.hypot(dx, dy) > 5) return;
       const hit = pickVoxel(e.clientX, e.clientY);
       stateRef.current.onSelectBlock(hit);
     };
@@ -308,7 +306,6 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     renderer.domElement.addEventListener('pointerup', handlePointerUp);
     renderer.domElement.addEventListener('pointerleave', handlePointerLeave);
 
-    // Resize observer
     const resizeObserver = new ResizeObserver(() => {
       const w = container.clientWidth;
       const h = Math.max(1, container.clientHeight);
@@ -318,7 +315,6 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     });
     resizeObserver.observe(container);
 
-    // Animation loop
     let animId = 0;
     const animate = () => {
       animId = requestAnimationFrame(animate);
@@ -335,7 +331,6 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       renderer.domElement.removeEventListener('pointerup', handlePointerUp);
       renderer.domElement.removeEventListener('pointerleave', handlePointerLeave);
       controls.dispose();
-      voxelTex.dispose();
       Object.values(materials).forEach((m) => m.dispose());
       boxEdges.dispose();
       renderer.dispose();
@@ -345,14 +340,27 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     };
   }, []);
 
-  // 2. Rebuild layer meshes & grid whenever schematic changes
+  // 2. Rebuild layer meshes & grid whenever schematic or vanilla textures update
+  const prevSchematicIdRef = useRef<string | null>(null);
   useEffect(() => {
     const group = structureGroupRef.current;
     const gridGroup = gridGroupRef.current;
     const materials = materialsRef.current;
     if (!group || !gridGroup || !materials) return;
 
-    // Clear previous meshes
+    const useVanilla = vanillaReadyVersion > 0;
+    const activeTex = useVanilla ? vanillaAtlas.getTexture() : getMinecraftAtlasTexture();
+    materials.activeOpaque.map = activeTex;
+    materials.activeTranslucent.map = activeTex;
+    materials.ghostOpaque.map = activeTex;
+    materials.ghostTranslucent.map = activeTex;
+    materials.dimOpaque.map = activeTex;
+    materials.activeOpaque.needsUpdate = true;
+    materials.activeTranslucent.needsUpdate = true;
+    materials.ghostOpaque.needsUpdate = true;
+    materials.ghostTranslucent.needsUpdate = true;
+    materials.dimOpaque.needsUpdate = true;
+
     for (const entry of layerMeshesRef.current) {
       if (entry.opaqueMesh) {
         entry.opaqueMesh.geometry.dispose();
@@ -365,8 +373,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     }
     layerMeshesRef.current = [];
 
-    // Build new per-layer meshes
-    const layerGeoms = buildLayerGeometries(schematic);
+    const layerGeoms = buildLayerGeometries(schematic, useVanilla);
     for (const lg of layerGeoms) {
       let opaqueMesh: THREE.Mesh | null = null;
       let translucentMesh: THREE.Mesh | null = null;
@@ -383,47 +390,49 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       layerMeshesRef.current.push({ y: lg.y, opaqueMesh, translucentMesh });
     }
 
-    // Rebuild base coordinate grid & bounding box
-    while (gridGroup.children.length > 0) {
-      const child = gridGroup.children[0];
-      gridGroup.remove(child);
+    // Only reset grid & camera when switching to a different schematic (not on texture upgrade)
+    if (prevSchematicIdRef.current !== schematic.id) {
+      prevSchematicIdRef.current = schematic.id;
+
+      while (gridGroup.children.length > 0) {
+        gridGroup.remove(gridGroup.children[0]);
+      }
+
+      const { x: W, z: D } = schematic.size;
+      const gridSize = Math.max(W, D, 16);
+      const grid = new THREE.GridHelper(gridSize, gridSize, '#3b4a66', '#232a38');
+      grid.position.set(W / 2, -0.01, D / 2);
+      gridGroup.add(grid);
+
+      const axisLen = Math.max(W, D) + 2;
+      const xLine = new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints([
+          new THREE.Vector3(0, 0.02, 0),
+          new THREE.Vector3(axisLen, 0.02, 0),
+        ]),
+        new THREE.LineBasicMaterial({ color: '#ef4444' }),
+      );
+      const zLine = new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints([
+          new THREE.Vector3(0, 0.02, 0),
+          new THREE.Vector3(0, 0.02, axisLen),
+        ]),
+        new THREE.LineBasicMaterial({ color: '#3b82f6' }),
+      );
+      gridGroup.add(xLine, zLine);
+
+      applyCameraPreset('iso', schematic);
     }
+  }, [schematic, vanillaReadyVersion]);
 
-    const { x: W, z: D } = schematic.size;
-    const gridSize = Math.max(W, D, 16);
-    const grid = new THREE.GridHelper(gridSize, gridSize, '#3b4a66', '#232a38');
-    grid.position.set(W / 2, -0.01, D / 2);
-    gridGroup.add(grid);
-
-    // Axis indicators (+X East red, +Z South blue)
-    const axisLen = Math.max(W, D) + 2;
-    const xLine = new THREE.Line(
-      new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(0, 0.02, 0),
-        new THREE.Vector3(axisLen, 0.02, 0),
-      ]),
-      new THREE.LineBasicMaterial({ color: '#ef4444' }),
-    );
-    const zLine = new THREE.Line(
-      new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(0, 0.02, 0),
-        new THREE.Vector3(0, 0.02, axisLen),
-      ]),
-      new THREE.LineBasicMaterial({ color: '#3b82f6' }),
-    );
-    gridGroup.add(xLine, zLine);
-
-    applyCameraPreset('iso', schematic);
-  }, [schematic]);
-
-  // 3. Update layer visibility, ghost opacity, highlight & topDown2D camera
+  // 3. Update layer visibility, ghost opacity, highlight & grid height
   useEffect(() => {
     const materials = materialsRef.current;
     const group = structureGroupRef.current;
     if (!materials || !group) return;
 
     materials.ghostOpaque.opacity = ghostOpacity;
-    materials.ghostTranslucent.opacity = Math.max(0.05, ghostOpacity * 0.55);
+    materials.ghostTranslucent.opacity = Math.max(0.06, ghostOpacity * 0.6);
 
     const hasHighlight = Boolean(highlightedBlock);
 
@@ -459,7 +468,6 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       }
     }
 
-    // Update highlight overlay mesh
     if (highlightMeshRef.current) {
       highlightMeshRef.current.geometry.dispose();
       group.remove(highlightMeshRef.current);
@@ -478,13 +486,12 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       }
     }
 
-    // Move grid up to the active layer in singleY / topDown2D modes so counting blocks is effortless
     if (gridGroupRef.current) {
       const gridY = viewMode === 'singleY' || viewMode === 'topDown2D' ? activeLayer : 0;
       gridGroupRef.current.position.y = gridY;
       gridGroupRef.current.visible = showGrid;
     }
-  }, [schematic, viewMode, activeLayer, ghostOpacity, showGrid, highlightedBlock]);
+  }, [schematic, viewMode, activeLayer, ghostOpacity, showGrid, highlightedBlock, vanillaReadyVersion]);
 
   // 4. Auto-aim top-down camera when entering topDown2D mode
   useEffect(() => {

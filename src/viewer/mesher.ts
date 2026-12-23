@@ -1,6 +1,19 @@
 import * as THREE from 'three';
 import { getBlockVisual } from '../data/blockColors';
 import { Schematic } from '../types/schematic';
+import { BoxPart, getBlockShape, isNonCubeBlockName } from './blockShapes';
+import {
+  BlockFaceMap,
+  FaceTextureSpec,
+  getBlockFaceMap,
+  getTileUVRect,
+  TileId,
+} from './textureAtlas';
+import {
+  getVanillaBlockFaceMap,
+  vanillaAtlas,
+  VanillaBlockFaceMap,
+} from './vanillaTextures';
 
 export interface LayerGeometrySet {
   y: number;
@@ -8,124 +21,38 @@ export interface LayerGeometrySet {
   translucent: THREE.BufferGeometry | null;
 }
 
+type FaceKey = 'top' | 'bottom' | 'east' | 'west' | 'south' | 'north';
+
 interface FaceDef {
+  key: FaceKey;
   dir: [number, number, number];
-  corners: [number, number, number][];
   shade: number;
 }
 
 const FACES: FaceDef[] = [
-  // +Y (top)
-  {
-    dir: [0, 1, 0],
-    corners: [
-      [0, 1, 1],
-      [1, 1, 1],
-      [1, 1, 0],
-      [0, 1, 0],
-    ],
-    shade: 1.0,
-  },
-  // -Y (bottom)
-  {
-    dir: [0, -1, 0],
-    corners: [
-      [0, 0, 0],
-      [1, 0, 0],
-      [1, 0, 1],
-      [0, 0, 1],
-    ],
-    shade: 0.62,
-  },
-  // +X (east)
-  {
-    dir: [1, 0, 0],
-    corners: [
-      [1, 0, 1],
-      [1, 0, 0],
-      [1, 1, 0],
-      [1, 1, 1],
-    ],
-    shade: 0.84,
-  },
-  // -X (west)
-  {
-    dir: [-1, 0, 0],
-    corners: [
-      [0, 0, 0],
-      [0, 0, 1],
-      [0, 1, 1],
-      [0, 1, 0],
-    ],
-    shade: 0.78,
-  },
-  // +Z (south)
-  {
-    dir: [0, 0, 1],
-    corners: [
-      [0, 0, 1],
-      [1, 0, 1],
-      [1, 1, 1],
-      [0, 1, 1],
-    ],
-    shade: 0.9,
-  },
-  // -Z (north)
-  {
-    dir: [0, 0, -1],
-    corners: [
-      [1, 0, 0],
-      [0, 0, 0],
-      [0, 1, 0],
-      [1, 1, 0],
-    ],
-    shade: 0.74,
-  },
+  { key: 'top', dir: [0, 1, 0], shade: 1.0 },
+  { key: 'bottom', dir: [0, -1, 0], shade: 0.62 },
+  { key: 'east', dir: [1, 0, 0], shade: 0.84 },
+  { key: 'west', dir: [-1, 0, 0], shade: 0.78 },
+  { key: 'south', dir: [0, 0, 1], shade: 0.9 },
+  { key: 'north', dir: [0, 0, -1], shade: 0.74 },
 ];
 
-const FACE_UVS = [0, 0, 1, 0, 1, 1, 0, 1];
+const WHITE = new THREE.Color('#ffffff');
 
-/**
- * Generates a subtle 16x16 pixel-art voxel texture with crisp borders
- * so every block in a wall or roof is easily distinguishable and countable.
- */
-export function createVoxelTexture(): THREE.CanvasTexture {
-  const size = 16;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d')!;
-
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, size, size);
-
-  // Subtle Minecraft-like pixel variation
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const isBorder = x === 0 || y === 0 || x === size - 1 || y === size - 1;
-      if (isBorder) {
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.14)';
-        ctx.fillRect(x, y, 1, 1);
-      } else {
-        const seed = (x * 37 + y * 91) % 17;
-        if (seed < 4) {
-          ctx.fillStyle = 'rgba(0, 0, 0, 0.045)';
-          ctx.fillRect(x, y, 1, 1);
-        } else if (seed > 13) {
-          ctx.fillStyle = 'rgba(255, 255, 255, 0.05)';
-          ctx.fillRect(x, y, 1, 1);
-        }
-      }
-    }
-  }
-
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.magFilter = THREE.NearestFilter;
-  texture.minFilter = THREE.NearestFilter;
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.needsUpdate = true;
-  return texture;
+interface UVRect {
+  u0: number;
+  v0: number;
+  u1: number;
+  v1: number;
 }
+
+const OVERRIDE_TO_VANILLA_KEY: Partial<Record<TileId, string>> = {
+  iron_metal: 'iron_block@#4c525e',
+  log_side: 'oak_log',
+  planks: 'oak_planks',
+  campfire: 'campfire_log_lit',
+};
 
 class MeshAccumulator {
   positions: number[] = [];
@@ -135,20 +62,124 @@ class MeshAccumulator {
   indices: number[] = [];
   vertexCount = 0;
 
-  pushFace(x: number, y: number, z: number, face: FaceDef, color: THREE.Color) {
+  pushBoxFace(
+    bx: number,
+    by: number,
+    bz: number,
+    part: BoxPart,
+    face: FaceDef,
+    uvRect: UVRect,
+    tintColor: THREE.Color,
+  ) {
     const base = this.vertexCount;
-    const r = color.r * face.shade;
-    const g = color.g * face.shade;
-    const b = color.b * face.shade;
+    const { minX, minY, minZ, maxX, maxY, maxZ } = part;
 
-    for (let i = 0; i < 4; i++) {
-      const [cx, cy, cz] = face.corners[i];
-      this.positions.push(x + cx, y + cy, z + cz);
-      this.normals.push(face.dir[0], face.dir[1], face.dir[2]);
-      this.colors.push(r, g, b);
+    const r = tintColor.r * face.shade;
+    const g = tintColor.g * face.shade;
+    const b = tintColor.b * face.shade;
+
+    const uSpan = uvRect.u1 - uvRect.u0;
+    const vSpan = uvRect.v1 - uvRect.v0;
+
+    let corners: [number, number, number][];
+    let localUVs: [number, number][];
+
+    switch (face.key) {
+      case 'top':
+        corners = [
+          [minX, maxY, maxZ],
+          [maxX, maxY, maxZ],
+          [maxX, maxY, minZ],
+          [minX, maxY, minZ],
+        ];
+        localUVs = [
+          [minX, 1 - maxZ],
+          [maxX, 1 - maxZ],
+          [maxX, 1 - minZ],
+          [minX, 1 - minZ],
+        ];
+        break;
+      case 'bottom':
+        corners = [
+          [minX, minY, minZ],
+          [maxX, minY, minZ],
+          [maxX, minY, maxZ],
+          [minX, minY, maxZ],
+        ];
+        localUVs = [
+          [minX, 1 - minZ],
+          [maxX, 1 - minZ],
+          [maxX, 1 - maxZ],
+          [minX, 1 - maxZ],
+        ];
+        break;
+      case 'east':
+        corners = [
+          [maxX, minY, maxZ],
+          [maxX, minY, minZ],
+          [maxX, maxY, minZ],
+          [maxX, maxY, maxZ],
+        ];
+        localUVs = [
+          [1 - maxZ, minY],
+          [1 - minZ, minY],
+          [1 - minZ, maxY],
+          [1 - maxZ, maxY],
+        ];
+        break;
+      case 'west':
+        corners = [
+          [minX, minY, minZ],
+          [minX, minY, maxZ],
+          [minX, maxY, maxZ],
+          [minX, maxY, minZ],
+        ];
+        localUVs = [
+          [minZ, minY],
+          [maxZ, minY],
+          [maxZ, maxY],
+          [minZ, maxY],
+        ];
+        break;
+      case 'south':
+        corners = [
+          [minX, minY, maxZ],
+          [maxX, minY, maxZ],
+          [maxX, maxY, maxZ],
+          [minX, maxY, maxZ],
+        ];
+        localUVs = [
+          [minX, minY],
+          [maxX, minY],
+          [maxX, maxY],
+          [minX, maxY],
+        ];
+        break;
+      case 'north':
+        corners = [
+          [maxX, minY, minZ],
+          [minX, minY, minZ],
+          [minX, maxY, minZ],
+          [maxX, maxY, minZ],
+        ];
+        localUVs = [
+          [1 - maxX, minY],
+          [1 - minX, minY],
+          [1 - minX, maxY],
+          [1 - maxX, maxY],
+        ];
+        break;
     }
 
-    this.uvs.push(...FACE_UVS);
+    for (let i = 0; i < 4; i++) {
+      const [cx, cy, cz] = corners[i];
+      const [lu, lv] = localUVs[i];
+      this.positions.push(bx + cx, by + cy, bz + cz);
+      this.normals.push(face.dir[0], face.dir[1], face.dir[2]);
+      this.colors.push(r, g, b);
+      this.uvs.push(uvRect.u0 + lu * uSpan, uvRect.v0 + lv * vSpan);
+    }
+
     this.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
     this.vertexCount += 4;
   }
@@ -166,29 +197,61 @@ class MeshAccumulator {
   }
 }
 
+interface PaletteCacheEntry {
+  color: THREE.Color;
+  translucent: boolean;
+  isFullOpaqueCube: boolean;
+  proceduralMap: BlockFaceMap;
+  vanillaMap: VanillaBlockFaceMap;
+}
+
 /**
  * Builds one opaque and one translucent BufferGeometry per Y layer.
- * Horizontal faces (X/Z) are culled against opaque neighbors in the same layer;
- * vertical faces (+Y/-Y) are kept so slicing at any Y always reveals solid floors/tops.
+ * When `useVanillaAtlas` is true, uses the dynamic official Minecraft PNG atlas;
+ * otherwise uses the instant offline procedural atlas.
  */
-export function buildLayerGeometries(schematic: Schematic): LayerGeometrySet[] {
+export function buildLayerGeometries(
+  schematic: Schematic,
+  useVanillaAtlas = true,
+): LayerGeometrySet[] {
   const { size, blocks, palette } = schematic;
   const { x: W, y: H, z: D } = size;
 
-  // Precompute visual info per palette entry
-  const paletteVisuals = palette.map((state) => {
+  const paletteCache: PaletteCacheEntry[] = palette.map((state, idx) => {
+    const proceduralMap = getBlockFaceMap(state);
+    const vanillaMap = getVanillaBlockFaceMap(state);
+    if (idx === 0) {
+      return {
+        color: WHITE,
+        translucent: false,
+        isFullOpaqueCube: false,
+        proceduralMap,
+        vanillaMap,
+      };
+    }
     const v = getBlockVisual(state.name);
+    const translucent = Boolean(v.translucent);
+    const isDoubleSlab =
+      state.name.endsWith('_slab') && state.properties.type === 'double';
+    const isFullCube = isDoubleSlab || !isNonCubeBlockName(state.name);
     return {
       color: new THREE.Color(v.color),
-      translucent: Boolean(v.translucent),
+      translucent,
+      isFullOpaqueCube: !translucent && isFullCube,
+      proceduralMap,
+      vanillaMap,
     };
   });
 
-  const isOpaqueAt = (x: number, y: number, z: number): boolean => {
+  const isFullOpaqueAt = (x: number, y: number, z: number): boolean => {
     if (x < 0 || z < 0 || x >= W || z >= D) return false;
     const idx = blocks[(y * D + z) * W + x];
-    if (idx === 0) return false;
-    return !paletteVisuals[idx].translucent;
+    return idx !== 0 && paletteCache[idx].isFullOpaqueCube;
+  };
+
+  const hasConnectableAt = (x: number, y: number, z: number): boolean => {
+    if (x < 0 || z < 0 || x >= W || z >= D) return false;
+    return blocks[(y * D + z) * W + x] !== 0;
   };
 
   const layers: LayerGeometrySet[] = [];
@@ -203,29 +266,65 @@ export function buildLayerGeometries(schematic: Schematic): LayerGeometrySet[] {
         const idx = blocks[rowOffset + x];
         if (idx === 0) continue;
 
-        const vis = paletteVisuals[idx];
-        const acc = vis.translucent ? translucentAcc : opaqueAcc;
+        const state = palette[idx];
+        const entry = paletteCache[idx];
+        const acc = entry.translucent ? translucentAcc : opaqueAcc;
 
-        for (const face of FACES) {
-          const [dx, dy, dz] = face.dir;
-          // Always keep +Y and -Y faces so slicing any Y layer is clean and solid
-          if (dy === 0) {
-            const nx = x + dx;
-            const nz = z + dz;
-            if (!vis.translucent && isOpaqueAt(nx, y, nz)) {
-              continue;
-            }
-            if (vis.translucent) {
-              // Cull translucent face against same block or opaque neighbor
-              if (nx >= 0 && nz >= 0 && nx < W && nz < D) {
+        const neighbors = {
+          north: hasConnectableAt(x, y, z - 1),
+          south: hasConnectableAt(x, y, z + 1),
+          east: hasConnectableAt(x + 1, y, z),
+          west: hasConnectableAt(x - 1, y, z),
+        };
+
+        const shape = getBlockShape(state, neighbors);
+
+        for (const part of shape.parts) {
+          for (const face of FACES) {
+            const [dx, dy, dz] = face.dir;
+
+            if (shape.isFullCube && dy === 0) {
+              const nx = x + dx;
+              const nz = z + dz;
+              if (!entry.translucent && isFullOpaqueAt(nx, y, nz)) {
+                continue;
+              }
+              if (entry.translucent && nx >= 0 && nz >= 0 && nx < W && nz < D) {
                 const nIdx = blocks[(y * D + nz) * W + nx];
-                if (nIdx !== 0 && (!paletteVisuals[nIdx].translucent || nIdx === idx)) {
+                if (nIdx !== 0 && (paletteCache[nIdx].isFullOpaqueCube || nIdx === idx)) {
                   continue;
                 }
               }
             }
+
+            if (useVanillaAtlas) {
+              const overrideKey = part.tileOverride
+                ? OVERRIDE_TO_VANILLA_KEY[part.tileOverride]
+                : undefined;
+              const atlasKey = overrideKey ?? entry.vanillaMap[face.key].atlasKey;
+              const uvRect = vanillaAtlas.getUVRect(atlasKey);
+              if (uvRect) {
+                acc.pushBoxFace(x, y, z, part, face, uvRect, WHITE);
+                continue;
+              }
+            }
+
+            // Procedural fallback path
+            let spec: FaceTextureSpec = entry.proceduralMap[face.key];
+            if (part.tileOverride) {
+              spec = {
+                tile: part.tileOverride,
+                tinted: part.tintedOverride ?? true,
+                tintHex: part.colorOverride,
+              };
+            }
+            const tint = spec.tinted
+              ? spec.tintHex
+                ? new THREE.Color(spec.tintHex)
+                : entry.color
+              : WHITE;
+            acc.pushBoxFace(x, y, z, part, face, getTileUVRect(spec.tile), tint);
           }
-          acc.pushFace(x, y, z, face, vis.color);
         }
       }
     }
@@ -240,10 +339,6 @@ export function buildLayerGeometries(schematic: Schematic): LayerGeometrySet[] {
   return layers;
 }
 
-/**
- * Builds a slightly inflated wireframe-like highlight shell for all blocks
- * matching `targetBlockName` within the currently visible Y range.
- */
 export function buildHighlightGeometry(
   schematic: Schematic,
   targetBlockName: string,
@@ -258,10 +353,53 @@ export function buildHighlightGeometry(
     if (palette[i].name === targetBlockName) matchingPalette[i] = 1;
   }
 
-  const acc = new MeshAccumulator();
-  const highlightColor = new THREE.Color('#38f2b8');
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const indices: number[] = [];
+  let vertexCount = 0;
+
   const yStart = Math.max(0, minY);
   const yEnd = Math.min(H - 1, maxY);
+  const eps = 0.018;
+
+  const fullCorners: Record<FaceKey, [number, number, number][]> = {
+    top: [
+      [0, 1, 1],
+      [1, 1, 1],
+      [1, 1, 0],
+      [0, 1, 0],
+    ],
+    bottom: [
+      [0, 0, 0],
+      [1, 0, 0],
+      [1, 0, 1],
+      [0, 0, 1],
+    ],
+    east: [
+      [1, 0, 1],
+      [1, 0, 0],
+      [1, 1, 0],
+      [1, 1, 1],
+    ],
+    west: [
+      [0, 0, 0],
+      [0, 0, 1],
+      [0, 1, 1],
+      [0, 1, 0],
+    ],
+    south: [
+      [0, 0, 1],
+      [1, 0, 1],
+      [1, 1, 1],
+      [0, 1, 1],
+    ],
+    north: [
+      [1, 0, 0],
+      [0, 0, 0],
+      [0, 1, 0],
+      [1, 1, 0],
+    ],
+  };
 
   for (let y = yStart; y <= yEnd; y++) {
     for (let z = 0; z < D; z++) {
@@ -271,23 +409,26 @@ export function buildHighlightGeometry(
         if (idx === 0 || !matchingPalette[idx]) continue;
 
         for (const face of FACES) {
-          // Slight outward offset to prevent z-fighting
-          const eps = 0.015;
           const [dx, dy, dz] = face.dir;
-          const base = acc.vertexCount;
+          const base = vertexCount;
+          const corners = fullCorners[face.key];
           for (let i = 0; i < 4; i++) {
-            const [cx, cy, cz] = face.corners[i];
-            acc.positions.push(x + cx + dx * eps, y + cy + dy * eps, z + cz + dz * eps);
-            acc.normals.push(dx, dy, dz);
-            acc.colors.push(highlightColor.r, highlightColor.g, highlightColor.b);
+            const [cx, cy, cz] = corners[i];
+            positions.push(x + cx + dx * eps, y + cy + dy * eps, z + cz + dz * eps);
+            normals.push(dx, dy, dz);
           }
-          acc.uvs.push(...FACE_UVS);
-          acc.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
-          acc.vertexCount += 4;
+          indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+          vertexCount += 4;
         }
       }
     }
   }
 
-  return acc.build();
+  if (vertexCount === 0) return null;
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geom.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geom.setIndex(indices);
+  geom.computeBoundingSphere();
+  return geom;
 }

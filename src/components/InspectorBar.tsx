@@ -1,7 +1,8 @@
 import React from 'react';
 import { Crosshair, Pin } from 'lucide-react';
-import { formatBlockName, getBlockVisual } from '../data/blockColors';
+import { formatBlockName } from '../data/blockColors';
 import { Coord3, HoveredBlock } from '../types/schematic';
+import { vanillaAtlas } from '../viewer/vanillaTextures';
 
 interface InspectorBarProps {
   hoveredBlock: HoveredBlock | null;
@@ -9,6 +10,7 @@ interface InspectorBarProps {
   worldOffset: Coord3;
   onChangeWorldOffset: (offset: Coord3) => void;
   onClearSelection: () => void;
+  vanillaReadyVersion: number;
 }
 
 export const InspectorBar: React.FC<InspectorBarProps> = ({
@@ -17,19 +19,21 @@ export const InspectorBar: React.FC<InspectorBarProps> = ({
   worldOffset,
   onChangeWorldOffset,
   onClearSelection,
+  vanillaReadyVersion,
 }) => {
+  void vanillaReadyVersion;
   const active = selectedBlock ?? hoveredBlock;
   const propsEntries = active ? Object.entries(active.state.properties) : [];
-  const vis = active ? getBlockVisual(active.state.name) : null;
 
   return (
     <footer className="inspector-bar">
       <div className="inspector-block">
-        {active && vis ? (
+        {active ? (
           <>
-            <span
-              className="color-swatch lg"
-              style={{ backgroundColor: vis.color, opacity: vis.translucent ? 0.65 : 1 }}
+            <img
+              className="block-thumb lg"
+              src={vanillaAtlas.getSwatchDataUrl(active.state.name)}
+              alt={formatBlockName(active.state.name)}
             />
             <div className="inspector-info">
               <div className="inspector-title">
@@ -68,12 +72,18 @@ export const InspectorBar: React.FC<InspectorBarProps> = ({
         ) : (
           <div className="inspector-empty">
             <Crosshair size={14} />
-            <span>Pasá el mouse o hacé clic sobre cualquier bloque para ver sus propiedades y coordenadas F3</span>
+            <span>
+              Pasá el mouse o hacé clic sobre cualquier bloque para ver sus propiedades y
+              coordenadas F3
+            </span>
           </div>
         )}
       </div>
 
-      <div className="offset-controls" title="Coordenada origen (0,0,0) de la casa en tu mundo de Minecraft">
+      <div
+        className="offset-controls"
+        title="Coordenada origen (0,0,0) de la casa en tu mundo de Minecraft"
+      >
         <span className="offset-label">Offset F3:</span>
         <label>
           X

@@ -573,17 +573,21 @@ body,
   color: var(--muted);
 }
 
-.color-swatch {
-  width: 14px;
-  height: 14px;
+.color-swatch,
+.block-thumb {
+  width: 18px;
+  height: 18px;
   border-radius: 3px;
-  border: 1px solid rgba(255, 255, 255, 0.25);
+  border: 1px solid rgba(255, 255, 255, 0.22);
   flex-shrink: 0;
+  image-rendering: pixelated;
+  background: var(--bg-0);
 }
 
-.color-swatch.lg {
-  width: 24px;
-  height: 24px;
+.color-swatch.lg,
+.block-thumb.lg {
+  width: 28px;
+  height: 28px;
   border-radius: 5px;
 }
 

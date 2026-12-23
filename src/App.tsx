@@ -13,6 +13,7 @@ import {
   ViewMode,
 } from './types/schematic';
 import { Viewport3D } from './viewer/Viewport3D';
+import { vanillaAtlas } from './viewer/vanillaTextures';
 
 interface SavedProgress {
   completedLayers: number[];
@@ -74,8 +75,31 @@ export const App: React.FC = () => {
   const [isDragging, setIsDragging] = useState(false);
   const [loadingMsg, setLoadingMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [vanillaReadyVersion, setVanillaReadyVersion] = useState<number>(0);
+  const [textureStatus, setTextureStatus] = useState<string>('Cargando texturas MC...');
 
   const maxLayer = Math.max(0, schematic.size.y - 1);
+
+  // Preload official vanilla Minecraft PNG textures for the active schematic
+  useEffect(() => {
+    let cancelled = false;
+    setTextureStatus('Cargando texturas MC...');
+    vanillaAtlas
+      .preloadForSchematic(schematic)
+      .then(({ loaded }) => {
+        if (cancelled) return;
+        setVanillaReadyVersion((v) => v + 1);
+        setTextureStatus(
+          loaded > 0 ? 'Texturas: Minecraft Original' : 'Texturas: Modo Offline',
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setTextureStatus('Texturas: Modo Offline');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [schematic]);
 
   // Restore saved progress when schematic changes
   useEffect(() => {
@@ -250,6 +274,7 @@ export const App: React.FC = () => {
               )
             }
             selectedBlock={selectedBlock}
+            vanillaReadyVersion={vanillaReadyVersion}
           />
 
           {/* Axis legend & keyboard hint */}
@@ -258,6 +283,7 @@ export const App: React.FC = () => {
               <span className="axis-x">+X Este</span>
               <span className="axis-z">+Z Sur</span>
               <span className="axis-y">Y={activeLayer} (F3: {activeLayer + worldOffset.y})</span>
+              <span className="muted">· {textureStatus}</span>
             </div>
             <div className="shortcut-hints">
               <span>↑/↓ Capa</span>
@@ -334,6 +360,7 @@ export const App: React.FC = () => {
             if (viewMode === 'full') setViewMode('upToY');
           }}
           onToggleLayerComplete={toggleLayerComplete}
+          vanillaReadyVersion={vanillaReadyVersion}
         />
       </main>
 
@@ -343,6 +370,7 @@ export const App: React.FC = () => {
         worldOffset={worldOffset}
         onChangeWorldOffset={setWorldOffset}
         onClearSelection={() => setSelectedBlock(null)}
+        vanillaReadyVersion={vanillaReadyVersion}
       />
 
       {isDragging && (
