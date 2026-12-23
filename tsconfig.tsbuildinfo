@@ -1,0 +1,1 @@
+{"root":["./src/app.tsx","./src/main.tsx","./src/components/inspectorbar.tsx","./src/components/materialspanel.tsx","./src/components/topbar.tsx","./src/data/blockcolors.ts","./src/data/demohouse.ts","./src/parser/litematic.ts","./src/parser/nbt.ts","./src/types/schematic.ts","./src/viewer/viewport3d.tsx","./src/viewer/mesher.ts"],"version":"5.8.3"}
