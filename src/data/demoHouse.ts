@@ -105,7 +105,8 @@ export function createDemoHouseSchematic(): Schematic {
   set(5, 1, 3, 'minecraft:chest', { facing: 'south', type: 'single' });
   set(9, 1, 3, 'minecraft:bookshelf');
   set(9, 2, 3, 'minecraft:bookshelf');
-  set(8, 1, 3, 'minecraft:red_bed', { facing: 'east', part: 'foot' });
+  set(8, 1, 3, 'minecraft:red_bed', { facing: 'north', part: 'head' });
+  set(8, 1, 4, 'minecraft:red_bed', { facing: 'north', part: 'foot' });
   set(9, 1, 4, 'minecraft:barrel', { facing: 'up' });
 
   // Porch lanterns (front door opens cleanly onto the cobblestone path at Y=0)

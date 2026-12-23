@@ -315,9 +315,9 @@ export function buildLayerGeometries(
             }
 
             if (useVanillaAtlas) {
-              const overrideKey = part.tileOverride
-                ? OVERRIDE_TO_VANILLA_KEY[part.tileOverride]
-                : undefined;
+              const overrideKey =
+                part.vanillaKeyOverride ??
+                (part.tileOverride ? OVERRIDE_TO_VANILLA_KEY[part.tileOverride] : undefined);
               const atlasKey = overrideKey ?? entry.vanillaMap[face.key].atlasKey;
               const uvRect = vanillaAtlas.getUVRect(atlasKey);
               if (uvRect) {

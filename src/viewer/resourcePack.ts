@@ -122,9 +122,9 @@ export async function parseResourcePackZip(
 ): Promise<LoadedResourcePack> {
   const entries = parseZipCentralDirectory(buffer);
 
-  // Match assets/minecraft/textures/block/<name>.png AND entity/chest/<name>.png
+  // Match assets/minecraft/textures/block/<name>.png AND entity/chest|bed/<name>.png
   const blockTexRegex = /(?:^|\/)assets\/minecraft\/textures\/blocks?\/([^/]+)\.png$/i;
-  const chestTexRegex = /(?:^|\/)assets\/minecraft\/textures\/entity\/chest\/([^/]+)\.png$/i;
+  const entityTexRegex = /(?:^|\/)assets\/minecraft\/textures\/entity\/(chest|bed)\/([^/]+)\.png$/i;
   const mcmetaRegex = /(?:^|\/)pack\.mcmeta$/i;
 
   const textures = new Map<string, Blob>();
@@ -171,16 +171,16 @@ export async function parseResourcePackZip(
       continue;
     }
 
-    const chestMatch = entry.fileName.match(chestTexRegex);
-    if (chestMatch) {
-      const chestKey = `entity/chest/${chestMatch[1].toLowerCase()}`;
+    const entityMatch = entry.fileName.match(entityTexRegex);
+    if (entityMatch) {
+      const entityKey = `entity/${entityMatch[1].toLowerCase()}/${entityMatch[2].toLowerCase()}`;
       tasks.push(
         extractEntryBytes(buffer, entry)
           .then((data) => {
             if (!data || data.byteLength === 0) return;
             const copy = new Uint8Array(data.byteLength);
             copy.set(data);
-            textures.set(chestKey, new Blob([copy], { type: 'image/png' }));
+            textures.set(entityKey, new Blob([copy], { type: 'image/png' }));
           })
           .catch(() => {}),
       );

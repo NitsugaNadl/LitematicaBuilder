@@ -10,6 +10,8 @@ export interface BoxPart {
   maxZ: number;
   /** When true, maps the full 0..1 texture tile across each face of this part */
   uvFull?: boolean;
+  /** Optional exact vanilla atlas key override (e.g. chest_normal_latch) */
+  vanillaKeyOverride?: string;
   tileOverride?: TileId;
   tintedOverride?: boolean;
   colorOverride?: string;
@@ -343,27 +345,29 @@ export function getBlockShape(
     }
 
     const parts: BoxPart[] = [{ minX, minY: 0, minZ, maxX, maxY: 14 / 16, maxZ, uvFull: true }];
+    const variant = s === 'ender_chest' ? 'ender' : s === 'trapped_chest' ? 'trapped' : 'normal';
+    const latchKey = `chest_${variant}_latch`;
     const latchColor = s === 'ender_chest' ? '#e8c443' : '#d6b458';
-    // 3D front latch nub
+    // 3D front latch nub using the official Minecraft entity/chest latch texture
     if (facing === 'south') {
       parts.push({
         minX: 7 / 16, minY: 7 / 16, minZ: 15 / 16, maxX: 9 / 16, maxY: 11 / 16, maxZ: 1,
-        uvFull: true, tileOverride: 'iron_metal', tintedOverride: true, colorOverride: latchColor,
+        uvFull: true, vanillaKeyOverride: latchKey, tileOverride: 'iron_metal', tintedOverride: true, colorOverride: latchColor,
       });
     } else if (facing === 'north') {
       parts.push({
         minX: 7 / 16, minY: 7 / 16, minZ: 0, maxX: 9 / 16, maxY: 11 / 16, maxZ: 1 / 16,
-        uvFull: true, tileOverride: 'iron_metal', tintedOverride: true, colorOverride: latchColor,
+        uvFull: true, vanillaKeyOverride: latchKey, tileOverride: 'iron_metal', tintedOverride: true, colorOverride: latchColor,
       });
     } else if (facing === 'east') {
       parts.push({
         minX: 15 / 16, minY: 7 / 16, minZ: 7 / 16, maxX: 1, maxY: 11 / 16, maxZ: 9 / 16,
-        uvFull: true, tileOverride: 'iron_metal', tintedOverride: true, colorOverride: latchColor,
+        uvFull: true, vanillaKeyOverride: latchKey, tileOverride: 'iron_metal', tintedOverride: true, colorOverride: latchColor,
       });
     } else {
       parts.push({
         minX: 0, minY: 7 / 16, minZ: 7 / 16, maxX: 1 / 16, maxY: 11 / 16, maxZ: 9 / 16,
-        uvFull: true, tileOverride: 'iron_metal', tintedOverride: true, colorOverride: latchColor,
+        uvFull: true, vanillaKeyOverride: latchKey, tileOverride: 'iron_metal', tintedOverride: true, colorOverride: latchColor,
       });
     }
     return { isFullCube: false, parts };
@@ -562,58 +566,28 @@ export function getBlockShape(
     };
   }
 
-  // Bed
+  // Bed (official mattress height 3..9px with 2 outer corner legs per head/foot half)
   if (s.endsWith('_bed')) {
-    return {
-      isFullCube: false,
-      parts: [
-        { minX: 0, minY: 3 / 16, minZ: 0, maxX: 1, maxY: 9 / 16, maxZ: 1 },
-        {
-          minX: 0,
-          minY: 0,
-          minZ: 0,
-          maxX: 3 / 16,
-          maxY: 3 / 16,
-          maxZ: 3 / 16,
-          tileOverride: 'planks',
-          tintedOverride: true,
-          colorOverride: '#8a683a',
-        },
-        {
-          minX: 13 / 16,
-          minY: 0,
-          minZ: 0,
-          maxX: 1,
-          maxY: 3 / 16,
-          maxZ: 3 / 16,
-          tileOverride: 'planks',
-          tintedOverride: true,
-          colorOverride: '#8a683a',
-        },
-        {
-          minX: 0,
-          minY: 0,
-          minZ: 13 / 16,
-          maxX: 3 / 16,
-          maxY: 3 / 16,
-          maxZ: 1,
-          tileOverride: 'planks',
-          tintedOverride: true,
-          colorOverride: '#8a683a',
-        },
-        {
-          minX: 13 / 16,
-          minY: 0,
-          minZ: 13 / 16,
-          maxX: 1,
-          maxY: 3 / 16,
-          maxZ: 1,
-          tileOverride: 'planks',
-          tintedOverride: true,
-          colorOverride: '#8a683a',
-        },
-      ],
-    };
+    const facing = props.facing ?? 'north';
+    const isHead = props.part === 'head';
+    // Outer end of this half: head sits at `facing` edge, foot sits at opposite edge
+    const opp: Record<string, string> = { north: 'south', south: 'north', east: 'west', west: 'east' };
+    const outerEdge = isHead ? facing : (opp[facing] ?? 'south');
+
+    const legNW: BoxPart = { minX: 0, minY: 0, minZ: 0, maxX: 3 / 16, maxY: 3 / 16, maxZ: 3 / 16, tileOverride: 'planks', tintedOverride: true, colorOverride: '#8a683a' };
+    const legNE: BoxPart = { minX: 13 / 16, minY: 0, minZ: 0, maxX: 1, maxY: 3 / 16, maxZ: 3 / 16, tileOverride: 'planks', tintedOverride: true, colorOverride: '#8a683a' };
+    const legSW: BoxPart = { minX: 0, minY: 0, minZ: 13 / 16, maxX: 3 / 16, maxY: 3 / 16, maxZ: 1, tileOverride: 'planks', tintedOverride: true, colorOverride: '#8a683a' };
+    const legSE: BoxPart = { minX: 13 / 16, minY: 0, minZ: 13 / 16, maxX: 1, maxY: 3 / 16, maxZ: 1, tileOverride: 'planks', tintedOverride: true, colorOverride: '#8a683a' };
+
+    const parts: BoxPart[] = [
+      { minX: 0, minY: 3 / 16, minZ: 0, maxX: 1, maxY: 9 / 16, maxZ: 1, uvFull: true },
+    ];
+    if (outerEdge === 'north') parts.push(legNW, legNE);
+    else if (outerEdge === 'south') parts.push(legSW, legSE);
+    else if (outerEdge === 'east') parts.push(legNE, legSE);
+    else parts.push(legNW, legSW);
+
+    return { isFullCube: false, parts };
   }
 
   // Carpet / Pressure plate / Snow layer

@@ -331,6 +331,27 @@ export function getVanillaBlockFaceMap(state: BlockState): VanillaBlockFaceMap {
     };
   }
 
+  // Beds (uses official Minecraft entity/bed/<color>.png with pillow, blanket & wood frame!)
+  if (short.endsWith('_bed')) {
+    const color = short.replace(/_bed$/, '');
+    const facing = props.facing ?? 'north';
+    const part = props.part === 'head' ? 'head' : 'foot';
+    const top = makeSpec(`bed_${color}_${part}_top_${facing}`);
+    const bottom = makeSpec('oak_planks');
+    const side = makeSpec(`bed_${color}_${part}_side`);
+    const end = makeSpec(`bed_${color}_${part}_end`);
+    const opp: Record<string, string> = { north: 'south', south: 'north', east: 'west', west: 'east' };
+    const outerFace = part === 'head' ? facing : (opp[facing] ?? 'south');
+    return {
+      top,
+      bottom,
+      north: outerFace === 'north' ? end : side,
+      south: outerFace === 'south' ? end : side,
+      east: outerFace === 'east' ? end : side,
+      west: outerFace === 'west' ? end : side,
+    };
+  }
+
   // Barrel (supports all 6 facing directions + open=true)
   if (short === 'barrel') {
     const facing = props.facing ?? 'up';
@@ -518,9 +539,14 @@ class VanillaAtlasManager {
       return Promise.resolve(null);
     }
 
-    // Redirect synthetic chest face keys to the official Minecraft entity/chest/<variant>.png
-    const chestMatch = textureName.match(/^chest_(normal|trapped|ender)_(front|side|top)$/);
-    const actualName = chestMatch ? `entity/chest/${chestMatch[1]}` : textureName;
+    // Redirect synthetic chest & bed face keys to official Minecraft entity/*.png
+    const chestMatch = textureName.match(/^chest_(normal|trapped|ender)_(front|side|top|latch)$/);
+    const bedMatch = textureName.match(/^bed_([a-z_]+)_(head|foot)_(top|side|end)(?:_(north|south|east|west))?$/);
+    const actualName = chestMatch
+      ? `entity/chest/${chestMatch[1]}`
+      : bedMatch
+        ? `entity/bed/${bedMatch[1]}`
+        : textureName;
 
     const existing = this.imageCache.get(actualName);
     if (existing) return existing;
@@ -568,14 +594,17 @@ class VanillaAtlasManager {
     textureName?: string,
   ) {
     // Official Minecraft entity/chest/*.png (64x64 layout) -> composite crisp 14x14 chest faces
-    const chestMatch = textureName?.match(/^chest_(normal|trapped|ender)_(front|side|top)$/);
+    const chestMatch = textureName?.match(/^chest_(normal|trapped|ender)_(front|side|top|latch)$/);
     if (chestMatch) {
       const part = chestMatch[2];
       const u = (img.naturalWidth || 64) / 64;
       const v = (img.naturalHeight || 64) / 64;
       if (part === 'top') {
-        // Lid top: (14, 0, 14, 14)
-        targetCtx.drawImage(img, 14 * u, 0, 14 * u, 14 * v, dx, dy, VANILLA_TILE_SIZE, VANILLA_TILE_SIZE);
+        // Outer lid top in MC 1.15+ chest texture is at (28, 0, 14, 14)
+        targetCtx.drawImage(img, 28 * u, 0, 14 * u, 14 * v, dx, dy, VANILLA_TILE_SIZE, VANILLA_TILE_SIZE);
+      } else if (part === 'latch') {
+        // Official Minecraft 3D latch texture at (1, 1, 2, 4)
+        targetCtx.drawImage(img, 1 * u, 1 * v, 2 * u, 4 * v, dx, dy, VANILLA_TILE_SIZE, VANILLA_TILE_SIZE);
       } else {
         // Lid front/side (top 5/14 of height) + Base front/side (bottom 9/14 of height)
         const lidH = Math.round((5 / 14) * VANILLA_TILE_SIZE);
@@ -583,14 +612,66 @@ class VanillaAtlasManager {
         const srcX = part === 'front' ? 14 : 28;
         targetCtx.drawImage(img, srcX * u, 14 * v, 14 * u, 5 * v, dx, dy, VANILLA_TILE_SIZE, lidH);
         targetCtx.drawImage(img, srcX * u, 33 * v, 14 * u, 10 * v, dx, dy + lidH, VANILLA_TILE_SIZE, baseH);
-        if (part === 'front') {
-          // Official Minecraft latch (1, 1, 2, 4) centered on front seam
-          const lw = Math.round((2 / 14) * VANILLA_TILE_SIZE);
-          const lh = Math.round((4 / 14) * VANILLA_TILE_SIZE);
-          const lx = dx + Math.round((6 / 14) * VANILLA_TILE_SIZE);
-          const ly = dy + Math.round((3 / 14) * VANILLA_TILE_SIZE);
-          targetCtx.drawImage(img, 1 * u, 1 * v, 2 * u, 4 * v, lx, ly, lw, lh);
-        }
+      }
+      return;
+    }
+
+    // Official Minecraft entity/bed/<color>.png (64x64 layout)
+    const bedMatch = textureName?.match(/^bed_([a-z_]+)_(head|foot)_(top|side|end)(?:_(north|south|east|west))?$/);
+    if (bedMatch) {
+      const [, , half, faceType, facing = 'north'] = bedMatch;
+      const u = (img.naturalWidth || 64) / 64;
+      const v = (img.naturalHeight || 64) / 64;
+
+      if (faceType === 'top') {
+        // Head top (with white pillow): (6, 6, 16, 16); Foot top (blanket): (6, 28, 16, 16)
+        const srcY = half === 'head' ? 6 : 28;
+        const angle =
+          facing === 'south'
+            ? Math.PI
+            : facing === 'east'
+              ? Math.PI / 2
+              : facing === 'west'
+                ? -Math.PI / 2
+                : 0;
+        targetCtx.save();
+        targetCtx.translate(dx + VANILLA_TILE_SIZE / 2, dy + VANILLA_TILE_SIZE / 2);
+        targetCtx.rotate(angle);
+        targetCtx.drawImage(
+          img,
+          6 * u,
+          srcY * v,
+          16 * u,
+          16 * v,
+          -VANILLA_TILE_SIZE / 2,
+          -VANILLA_TILE_SIZE / 2,
+          VANILLA_TILE_SIZE,
+          VANILLA_TILE_SIZE,
+        );
+        targetCtx.restore();
+      } else if (faceType === 'end') {
+        // Headboard end: (6, 0, 16, 6); Footboard end: (22, 22, 16, 6)
+        const sx = half === 'head' ? 6 : 22;
+        const sy = half === 'head' ? 0 : 22;
+        targetCtx.drawImage(img, sx * u, sy * v, 16 * u, 6 * v, dx, dy, VANILLA_TILE_SIZE, VANILLA_TILE_SIZE);
+      } else {
+        // Side strip is stored vertically (6x16) at (0, 6) for head or (0, 28) for foot -> rotate 90° horizontal
+        const sy = half === 'head' ? 6 : 28;
+        targetCtx.save();
+        targetCtx.translate(dx + VANILLA_TILE_SIZE / 2, dy + VANILLA_TILE_SIZE / 2);
+        targetCtx.rotate(-Math.PI / 2);
+        targetCtx.drawImage(
+          img,
+          0,
+          sy * v,
+          6 * u,
+          16 * v,
+          -VANILLA_TILE_SIZE / 2,
+          -VANILLA_TILE_SIZE / 2,
+          VANILLA_TILE_SIZE,
+          VANILLA_TILE_SIZE,
+        );
+        targetCtx.restore();
       }
       return;
     }
@@ -640,7 +721,7 @@ class VanillaAtlasManager {
   async preloadForSchematic(schematic: Schematic): Promise<{ loaded: number; total: number }> {
     const needed = new Map<string, { spec: VanillaFaceSpec; fallbackBlockName: string }>();
 
-    // Always include helper textures used by composite shapes (lantern cap/chain, campfire logs, bed legs, lever, potted plants)
+    // Always include helper textures used by composite shapes (lantern cap/chain, campfire logs, bed legs, lever, potted plants, chest latch)
     const helperSpecs: Array<[string, VanillaFaceSpec, string]> = [
       ['iron_block', makeSpec('iron_block', '#4c525e'), 'minecraft:iron_bars'],
       ['oak_log', makeSpec('oak_log'), 'minecraft:oak_log'],
@@ -649,6 +730,9 @@ class VanillaAtlasManager {
       ['cobblestone', makeSpec('cobblestone'), 'minecraft:cobblestone'],
       ['dirt', makeSpec('dirt'), 'minecraft:dirt'],
       ['oak_leaves', makeSpec('oak_leaves', '#6ab04c'), 'minecraft:oak_leaves'],
+      ['chest_normal_latch', makeSpec('chest_normal_latch'), 'minecraft:chest'],
+      ['chest_trapped_latch', makeSpec('chest_trapped_latch'), 'minecraft:trapped_chest'],
+      ['chest_ender_latch', makeSpec('chest_ender_latch'), 'minecraft:ender_chest'],
     ];
     for (const [, spec, fb] of helperSpecs) {
       if (!this.keyToSlot.has(spec.atlasKey)) {
@@ -739,8 +823,12 @@ class VanillaAtlasManager {
     const cached = this.swatchCache.get(blockName);
     if (cached) return cached;
 
-    const map = getVanillaBlockFaceMap({ name: blockName, properties: {} });
-    const spec = map.south;
+    const isBed = blockName.endsWith('_bed');
+    const map = getVanillaBlockFaceMap({
+      name: blockName,
+      properties: isBed ? { part: 'head', facing: 'north' } : {},
+    });
+    const spec = isBed ? map.top : map.south;
     const slot = this.keyToSlot.get(spec.atlasKey);
 
     if (slot === undefined) {
